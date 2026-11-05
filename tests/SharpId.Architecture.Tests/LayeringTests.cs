@@ -1,0 +1,85 @@
+using System.Reflection;
+
+namespace SharpId.Architecture.Tests;
+
+public sealed class LayeringTests
+{
+    private static readonly Assembly DomainAssembly = typeof(Domain.AssemblyMarker).Assembly;
+    private static readonly Assembly ApplicationAssembly = typeof(Application.AssemblyMarker).Assembly;
+    private static readonly Assembly PersistenceAssembly = typeof(Persistence.AssemblyMarker).Assembly;
+    private static readonly Assembly PostgreSqlAssembly = typeof(Persistence.PostgreSql.AssemblyMarker).Assembly;
+    private static readonly Assembly SqlServerAssembly = typeof(Persistence.SqlServer.AssemblyMarker).Assembly;
+    private static readonly Assembly InfrastructureAssembly = typeof(Infrastructure.AssemblyMarker).Assembly;
+    private static readonly Assembly ApiAssembly = typeof(Program).Assembly;
+
+    private static readonly Assembly[] LayersAbovePersistence =
+        [DomainAssembly, ApplicationAssembly, InfrastructureAssembly, ApiAssembly];
+
+    private static readonly Assembly[] AllAssemblies =
+    [
+        DomainAssembly, ApplicationAssembly, PersistenceAssembly, PostgreSqlAssembly,
+        SqlServerAssembly, InfrastructureAssembly, ApiAssembly,
+    ];
+
+    public static TheoryData<string> PersistenceAssemblyNames =>
+        new(AssemblyName(PersistenceAssembly), AssemblyName(PostgreSqlAssembly), AssemblyName(SqlServerAssembly));
+
+    public static TheoryData<string> ProviderAssemblyNames =>
+        new(AssemblyName(PostgreSqlAssembly), AssemblyName(SqlServerAssembly));
+
+    [Fact]
+    public void Domain_references_only_the_base_class_library() =>
+        Assert.Empty(SharpIdRules.DisallowedDomainReferences(DomainAssembly));
+
+    [Fact]
+    public void Application_references_only_approved_assemblies() =>
+        Assert.Empty(SharpIdRules.DisallowedApplicationReferences(ApplicationAssembly));
+
+    [Theory]
+    [MemberData(nameof(PersistenceAssemblyNames))]
+    public void Persistence_is_independent_of_infrastructure_and_api(string assemblyName) =>
+        Assert.Empty(SharpIdRules.PersistenceDependencyViolations(Assembly.Load(assemblyName)));
+
+    [Fact]
+    public void Infrastructure_is_independent_of_persistence_and_api() =>
+        Assert.Empty(SharpIdRules.InfrastructureDependencyViolations(InfrastructureAssembly));
+
+    [Fact]
+    public void Controllers_depend_on_application_services_and_dtos_only() =>
+        Assert.Empty(SharpIdRules.ControllerDependencyViolations(ApiAssembly));
+
+    [Fact]
+    public void Controllers_live_in_the_controllers_namespace() =>
+        Assert.Empty(SharpIdRules.MisplacedControllers(ApiAssembly));
+
+    [Fact]
+    public void DbContext_is_used_by_repositories_and_context_namespace_within_persistence() =>
+        Assert.Empty(SharpIdRules.DbContextUsersInPersistence(PersistenceAssembly));
+
+    [Theory]
+    [MemberData(nameof(ProviderAssemblyNames))]
+    public void DbContext_is_used_by_migrations_only_within_providers(string assemblyName) =>
+        Assert.Empty(SharpIdRules.DbContextUsersInProvider(Assembly.Load(assemblyName), assemblyName));
+
+    [Fact]
+    public void Layers_above_persistence_cannot_see_its_internals() =>
+        Assert.Empty(LayersAbovePersistence.SelectMany(SharpIdRules.PersistenceInternalsUsers));
+
+    [Fact]
+    public void OpenIddict_stores_stay_inside_persistence() =>
+        Assert.Empty(LayersAbovePersistence.SelectMany(SharpIdRules.OpenIddictEfStoreUsers));
+
+    [Fact]
+    public void DbContext_types_live_in_the_context_namespace() =>
+        Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.MisplacedDbContexts));
+
+    [Fact]
+    public void Repository_contracts_live_in_their_namespace() =>
+        Assert.Empty(SharpIdRules.MisplacedRepositoryContracts(ApplicationAssembly));
+
+    [Fact]
+    public void Repositories_namespace_holds_repositories_only() =>
+        Assert.Empty(SharpIdRules.NonRepositoriesInRepositoriesNamespace(PersistenceAssembly));
+
+    private static string AssemblyName(Assembly assembly) => assembly.GetName().Name!;
+}

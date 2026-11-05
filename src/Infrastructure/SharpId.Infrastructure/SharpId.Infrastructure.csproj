@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\SharpId.Application\SharpId.Application.csproj" />
+  </ItemGroup>
+</Project>

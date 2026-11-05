@@ -1,0 +1,106 @@
+using System.Reflection;
+
+namespace SharpId.Architecture.Tests;
+
+/// <summary>Runs each rule against the deliberate violations in Fixtures.</summary>
+public sealed class SharpIdRulesTests
+{
+    private static readonly Assembly Fixtures = typeof(SharpIdRulesTests).Assembly;
+
+    [Fact]
+    public void Domain_rule_detects_a_reference_outside_the_allowlist() =>
+        Assert.Contains("NetArchTest.Rules", SharpIdRules.DisallowedDomainReferences(Fixtures));
+
+    [Fact]
+    public void Application_rule_detects_a_reference_outside_the_allowlist() =>
+        Assert.Contains("NetArchTest.Rules", SharpIdRules.DisallowedApplicationReferences(Fixtures));
+
+    [Fact]
+    public void Persistence_rule_detects_a_dependency_on_the_api() =>
+        Assert.Contains("SharpId.Persistence.Helpers.ApiConsumer", SharpIdRules.PersistenceDependencyViolations(Fixtures));
+
+    [Fact]
+    public void Infrastructure_rule_detects_a_dependency_on_ef_core() =>
+        Assert.Contains("SharpId.Infrastructure.Jobs.EfConsumer", SharpIdRules.InfrastructureDependencyViolations(Fixtures));
+
+    [Theory]
+    [InlineData("SharpId.Api.Controllers.ControllerUsingRepositoryContract")]
+    [InlineData("SharpId.Api.Controllers.ControllerUsingEntity")]
+    public void Controller_rule_detects_violations(string controller) =>
+        Assert.Contains(controller, SharpIdRules.ControllerDependencyViolations(Fixtures));
+
+    [Fact]
+    public void Controller_rule_accepts_a_clean_controller() =>
+        Assert.DoesNotContain("SharpId.Api.Controllers.CleanController", SharpIdRules.ControllerDependencyViolations(Fixtures));
+
+    [Fact]
+    public void Controller_placement_rule_detects_a_misplaced_controller() =>
+        Assert.Contains("SharpId.Api.Misplaced.MisplacedController", SharpIdRules.MisplacedControllers(Fixtures));
+
+    [Fact]
+    public void Controller_placement_rule_accepts_a_placed_controller() =>
+        Assert.DoesNotContain("SharpId.Api.Controllers.CleanController", SharpIdRules.MisplacedControllers(Fixtures));
+
+    [Fact]
+    public void Persistence_DbContext_rule_detects_a_helper() =>
+        Assert.Contains("SharpId.Persistence.Helpers.DbContextConsumer", SharpIdRules.DbContextUsersInPersistence(Fixtures));
+
+    [Theory]
+    [InlineData("SharpId.Persistence.Repositories.FixtureRepository")]
+    [InlineData("SharpId.Persistence.Context.FixtureUnitOfWork")]
+    public void Persistence_DbContext_rule_accepts_allowed_types(string type) =>
+        Assert.DoesNotContain(type, SharpIdRules.DbContextUsersInPersistence(Fixtures));
+
+    [Fact]
+    public void Provider_DbContext_rule_detects_a_service_outside_migrations() =>
+        Assert.Contains(
+            "SharpId.Persistence.PostgreSql.RogueService",
+            SharpIdRules.DbContextUsersInProvider(Fixtures, "SharpId.Persistence.PostgreSql"));
+
+    [Fact]
+    public void Provider_DbContext_rule_accepts_a_migration() =>
+        Assert.DoesNotContain(
+            "SharpId.Persistence.PostgreSql.Migrations.FixtureMigration",
+            SharpIdRules.DbContextUsersInProvider(Fixtures, "SharpId.Persistence.PostgreSql"));
+
+    [Theory]
+    [InlineData("SharpId.Api.Composition.DbContextConsumer")]
+    [InlineData("SharpId.Api.Composition.RepositoryConsumer")]
+    [InlineData("SharpId.Infrastructure.Jobs.EfConsumer")]
+    public void Persistence_internals_rule_detects_violations(string type) =>
+        Assert.Contains(type, SharpIdRules.PersistenceInternalsUsers(Fixtures));
+
+    [Fact]
+    public void Persistence_internals_rule_accepts_a_call_into_the_context_namespace() =>
+        Assert.DoesNotContain("SharpId.Api.Composition.RegistrationCaller", SharpIdRules.PersistenceInternalsUsers(Fixtures));
+
+    [Fact]
+    public void OpenIddict_rule_detects_a_store_user() =>
+        Assert.Contains("SharpId.Infrastructure.Jobs.OpenIddictStoreConsumer", SharpIdRules.OpenIddictEfStoreUsers(Fixtures));
+
+    [Fact]
+    public void DbContext_placement_rule_detects_a_misplaced_context() =>
+        Assert.Contains("SharpId.Persistence.Data.RogueDbContext", SharpIdRules.MisplacedDbContexts(Fixtures));
+
+    [Fact]
+    public void DbContext_placement_rule_accepts_the_real_context_location() =>
+        Assert.DoesNotContain("SharpId.Persistence.Context.SharpIdDbContext", SharpIdRules.MisplacedDbContexts(Fixtures));
+
+    [Fact]
+    public void Contract_placement_rule_detects_a_misplaced_repository_contract() =>
+        Assert.Contains("SharpId.Application.Services.IMisplacedRepository", SharpIdRules.MisplacedRepositoryContracts(Fixtures));
+
+    [Fact]
+    public void Contract_placement_rule_accepts_a_placed_contract() =>
+        Assert.DoesNotContain(
+            "SharpId.Application.Abstractions.Persistence.IFixtureRepository",
+            SharpIdRules.MisplacedRepositoryContracts(Fixtures));
+
+    [Fact]
+    public void Repositories_namespace_rule_detects_a_non_repository() =>
+        Assert.Contains("SharpId.Persistence.Repositories.QueryHelper", SharpIdRules.NonRepositoriesInRepositoriesNamespace(Fixtures));
+
+    [Fact]
+    public void Repositories_namespace_rule_accepts_a_repository() =>
+        Assert.DoesNotContain("SharpId.Persistence.Repositories.FixtureRepository", SharpIdRules.NonRepositoriesInRepositoriesNamespace(Fixtures));
+}

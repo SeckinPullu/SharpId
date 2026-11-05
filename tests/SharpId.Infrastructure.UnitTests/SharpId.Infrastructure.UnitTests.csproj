@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- This project has no tests yet; remove the flag under #4 so an empty run fails again. -->
+  <PropertyGroup>
+    <TestingPlatformCommandLineArguments>--ignore-exit-code 8</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+    <ProjectReference Include="..\..\src\Infrastructure\SharpId.Infrastructure\SharpId.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

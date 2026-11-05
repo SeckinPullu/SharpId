@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\SharpId.Persistence\SharpId.Persistence.csproj" />
+  </ItemGroup>
+</Project>

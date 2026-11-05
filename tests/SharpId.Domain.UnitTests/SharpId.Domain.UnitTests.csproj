@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- This project has no tests yet; remove the flag under #4 so an empty run fails again. -->
+  <PropertyGroup>
+    <TestingPlatformCommandLineArguments>--ignore-exit-code 8</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Core\SharpId.Domain\SharpId.Domain.csproj" />
+  </ItemGroup>
+</Project>

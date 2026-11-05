@@ -57,6 +57,18 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Expected failures return `Result<T>`; the API turns them into `ProblemDetails`.
 - JSON routes use `/api/v1/...`.
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
+- Repository contracts and `IUnitOfWork` live in `SharpId.Application.Abstractions.Persistence`.
+- Controllers exchange DTOs with Application services and never touch Domain entities.
+- `SharpId.Application` references only Domain, Mapster, FluentValidation and the DI and logging abstractions.
+
+### DbContext access
+
+`SharpIdDbContext` is reachable from these places only:
+
+- Repository classes in `SharpId.Persistence.Repositories`.
+- `SharpId.Persistence.Context`, which holds the DbContext, the `IUnitOfWork` implementation, the migration runner and DbContext registration.
+- Migration classes and design-time factories in each provider project's `Migrations` namespace.
+- OpenIddict's EF Core stores ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 
 ## Protocol
 

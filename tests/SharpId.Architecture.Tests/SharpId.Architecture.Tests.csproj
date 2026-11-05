@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Fixtures reuse real type names on purpose, and the local copy must win. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NetArchTest.Rules" />
+    <ProjectReference Include="..\..\src\API\SharpId.Api\SharpId.Api.csproj" />
+  </ItemGroup>
+</Project>

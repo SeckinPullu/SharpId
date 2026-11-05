@@ -21,7 +21,7 @@ dotnet build SharpId.slnx
 ```
 
 ```bash
-dotnet test SharpId.slnx
+dotnet test --solution SharpId.slnx
 ```
 
 ## License

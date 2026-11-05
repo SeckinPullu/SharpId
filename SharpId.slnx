@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/Core/">
+    <Project Path="src/Core/SharpId.Domain/SharpId.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Application/">
+    <Project Path="src/Application/SharpId.Application/SharpId.Application.csproj" />
+  </Folder>
+  <Folder Name="/Infrastructure/">
+    <Project Path="src/Infrastructure/SharpId.Persistence/SharpId.Persistence.csproj" />
+    <Project Path="src/Infrastructure/SharpId.Persistence.PostgreSql/SharpId.Persistence.PostgreSql.csproj" />
+    <Project Path="src/Infrastructure/SharpId.Persistence.SqlServer/SharpId.Persistence.SqlServer.csproj" />
+    <Project Path="src/Infrastructure/SharpId.Infrastructure/SharpId.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/API/">
+    <Project Path="src/API/SharpId.Api/SharpId.Api.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/SharpId.Domain.UnitTests/SharpId.Domain.UnitTests.csproj" />
+    <Project Path="tests/SharpId.Application.UnitTests/SharpId.Application.UnitTests.csproj" />
+    <Project Path="tests/SharpId.Infrastructure.UnitTests/SharpId.Infrastructure.UnitTests.csproj" />
+    <Project Path="tests/SharpId.Architecture.Tests/SharpId.Architecture.Tests.csproj" />
+    <Project Path="tests/SharpId.Api.IntegrationTests/SharpId.Api.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

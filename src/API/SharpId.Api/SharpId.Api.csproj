@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\SharpId.Application\SharpId.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\SharpId.Infrastructure\SharpId.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\SharpId.Persistence\SharpId.Persistence.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\SharpId.Persistence.PostgreSql\SharpId.Persistence.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\SharpId.Persistence.SqlServer\SharpId.Persistence.SqlServer.csproj" />
+  </ItemGroup>
+</Project>
