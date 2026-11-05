@@ -1,0 +1,95 @@
+using System.Reflection;
+using Microsoft.AspNetCore.Mvc;
+
+namespace SharpId.Architecture.Tests;
+
+/// <summary>SharpId's architecture rules, each returning the types or references that break it.</summary>
+internal static class SharpIdRules
+{
+    private const string Persistence = "SharpId.Persistence";
+    private const string Infrastructure = "SharpId.Infrastructure";
+    private const string Api = "SharpId.Api";
+    private const string Domain = "SharpId.Domain";
+    private const string EntityFramework = "Microsoft.EntityFrameworkCore";
+    private const string DbContextBaseType = "Microsoft.EntityFrameworkCore.DbContext";
+    private const string OpenIddictEfStores = "OpenIddict.EntityFrameworkCore";
+    private const string RepositoryContracts = "SharpId.Application.Abstractions.Persistence";
+    private const string ContextNamespace = "SharpId.Persistence.Context";
+    private const string DbContextType = "SharpId.Persistence.Context.SharpIdDbContext";
+    private const string RepositoriesNamespace = "SharpId.Persistence.Repositories";
+    private const string ControllersNamespace = "SharpId.Api.Controllers";
+
+    public static IReadOnlyList<string> DisallowedDomainReferences(Assembly domain) =>
+        ArchitectureRule.FindReferencesOutsideAllowlist(domain, "System");
+
+    public static IReadOnlyList<string> DisallowedApplicationReferences(Assembly application) =>
+        ArchitectureRule.FindReferencesOutsideAllowlist(
+            application,
+            "System",
+            Domain,
+            "Mapster",
+            "FluentValidation",
+            "Microsoft.Extensions.DependencyInjection.Abstractions",
+            "Microsoft.Extensions.Logging.Abstractions");
+
+    public static IReadOnlyList<string> PersistenceDependencyViolations(Assembly persistence) =>
+        ArchitectureRule.FindDependents(persistence, Infrastructure, Api);
+
+    public static IReadOnlyList<string> InfrastructureDependencyViolations(Assembly infrastructure) =>
+        ArchitectureRule.FindDependents(infrastructure, Persistence, Api, EntityFramework);
+
+    public static IReadOnlyList<string> ControllerDependencyViolations(Assembly api) =>
+        ArchitectureRule.FindDependentsInNamespace(
+            api, ControllersNamespace, Persistence, Infrastructure, Domain, EntityFramework, RepositoryContracts);
+
+    public static IReadOnlyList<string> MisplacedControllers(Assembly api) =>
+        ArchitectureRule.FindMatchingTypesOutsideNamespace(
+            api,
+            type => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract,
+            ControllersNamespace);
+
+    public static IReadOnlyList<string> DbContextUsersInPersistence(Assembly persistence) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(
+            persistence, [RepositoriesNamespace, ContextNamespace], DbContextType);
+
+    public static IReadOnlyList<string> DbContextUsersInProvider(Assembly provider, string providerNamespace) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(provider, [providerNamespace + ".Migrations"], DbContextType);
+
+    public static IReadOnlyList<string> PersistenceInternalsUsers(Assembly layer) =>
+        ArchitectureRule.FindDependents(layer, DbContextType, RepositoriesNamespace, EntityFramework);
+
+    public static IReadOnlyList<string> OpenIddictEfStoreUsers(Assembly layer) =>
+        ArchitectureRule.FindDependents(layer, OpenIddictEfStores);
+
+    public static IReadOnlyList<string> MisplacedDbContexts(Assembly assembly) =>
+        ArchitectureRule.FindMatchingTypesOutsideNamespace(assembly, DerivesFromDbContext, ContextNamespace);
+
+    public static IReadOnlyList<string> MisplacedRepositoryContracts(Assembly application) =>
+        ArchitectureRule.FindMatchingTypesOutsideNamespace(application, IsRepositoryContract, RepositoryContracts);
+
+    public static IReadOnlyList<string> NonRepositoriesInRepositoriesNamespace(Assembly persistence) =>
+        persistence.GetTypes()
+            .Where(type => type.Namespace == RepositoriesNamespace && !type.IsNested)
+            .Where(type => !NameWithoutArity(type).EndsWith("Repository", StringComparison.Ordinal))
+            .Select(type => type.FullName!)
+            .ToList();
+
+    private static bool DerivesFromDbContext(Type type)
+    {
+        for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (baseType.FullName == DbContextBaseType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsRepositoryContract(Type type) =>
+        type.IsInterface
+        && (type.Name == "IUnitOfWork" || NameWithoutArity(type).EndsWith("Repository", StringComparison.Ordinal));
+
+    private static string NameWithoutArity(Type type) => type.Name.Split('`')[0];
+}

@@ -1,14 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- This project has no tests yet; remove the flag under #4 so an empty run fails again. -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsPackable>false</IsPackable>
     <TestingPlatformCommandLineArguments>--ignore-exit-code 8</TestingPlatformCommandLineArguments>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="xunit.v3" />
     <ProjectReference Include="..\..\src\Core\SharpId.Domain\SharpId.Domain.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <Using Include="Xunit" />
   </ItemGroup>
 </Project>
