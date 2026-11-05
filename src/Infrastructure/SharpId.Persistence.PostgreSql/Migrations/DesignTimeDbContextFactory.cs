@@ -1,0 +1,18 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using SharpId.Persistence.Context;
+
+namespace SharpId.Persistence.PostgreSql.Migrations;
+
+/// <summary>Lets `dotnet ef` build the model; the connection string is never opened.</summary>
+internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<SharpIdDbContext>
+{
+    public SharpIdDbContext CreateDbContext(string[] args)
+    {
+        var options = new DbContextOptionsBuilder<SharpIdDbContext>()
+            .UseNpgsql("Host=localhost", provider => provider.MigrationsAssembly(typeof(AssemblyMarker).Assembly.GetName().Name))
+            .Options;
+
+        return new SharpIdDbContext(options);
+    }
+}

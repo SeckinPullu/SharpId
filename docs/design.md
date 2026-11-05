@@ -149,7 +149,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 - Serilog writes to the console and to the selected database. The structure allows more sinks later.
 - Sinks: `Serilog.Sinks.Postgresql.Alternative` and `Serilog.Sinks.MSSqlServer`, chosen by `Database__Provider`.
-- Default level is `Information`; `Microsoft.*` and `System.*` are `Warning`. Levels are configurable.
+- Default level is `Information`; `Microsoft.*` and `System.*` are `Warning`. The `Serilog__MinimumLevel` settings change them.
 - `Logging__Database__Enabled` defaults to on.
 - An EF migration creates the `Logs` table, and the sink's auto-create stays off to avoid races between replicas.
 - `Logging__RetentionDays` defaults to 30. A background job deletes older rows through a repository.

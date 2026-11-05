@@ -1,9 +1,21 @@
-var builder = WebApplication.CreateBuilder(args);
+using SharpId.Api;
+using SharpId.Infrastructure.Logging;
 
-builder.Services.AddControllersWithViews();
+using var bootstrapLogger = SharpIdLogging.CreateBootstrapLogger();
 
-var app = builder.Build();
+try
+{
+    var app = WebApplication.CreateBuilder(args).AddSharpIdServices().Build();
 
-app.MapControllers();
+    app.UseSharpIdPipeline();
 
-app.Run();
+    await app.RunAsync();
+
+    return 0;
+}
+catch (Exception exception) when (exception is not HostAbortedException)
+{
+    bootstrapLogger.Fatal(exception, "SharpId stopped because of an unrecoverable error");
+
+    return 1;
+}
