@@ -1,0 +1,29 @@
+# SharpId
+
+A standalone OpenID Connect server for .NET 10. Pull the image, set a few configuration values and use it as the identity provider for your applications.
+
+> Under active development and not ready for production. See [the design](docs/design.md) for scope and the [delivery slices](docs/design.md#delivery-slices) for progress.
+
+## Features planned for v1
+
+- Authorization Code with PKCE, refresh token rotation and Client Credentials, built on OpenIddict
+- PostgreSQL or SQL Server
+- In-memory or Redis cache
+- Encrypted personal data at rest
+- Runs on Docker, Docker Swarm and Kubernetes
+
+## Development
+
+Requires the .NET 10 SDK and Docker.
+
+```bash
+dotnet build SharpId.slnx
+```
+
+```bash
+dotnet test SharpId.slnx
+```
+
+## License
+
+[Apache-2.0](LICENSE)

@@ -1,0 +1,187 @@
+# SharpId design
+
+Approved v1 design. Changing anything here needs the owner's confirmation.
+
+## Product
+
+- A standalone OpenID Connect server. Pull the image, set the required configuration, use it.
+- One deployment holds one user pool and any number of clients. Multi-tenancy is out of scope.
+- v1 includes register, login, logout, email confirmation, password reset, lockout, roles and claims, TOTP MFA and a JSON Admin API.
+- v1 excludes external login, SMS verification, an admin UI, OpenTelemetry, a database audit log, a Helm chart and non-database log sinks such as Graylog.
+
+### Required configuration
+
+```text
+Database__Provider=PostgreSql|SqlServer
+Database__ConnectionString=...
+Encryption__MasterSecret=...
+Server__Issuer=https://auth.example.com
+```
+
+## Solution structure
+
+```text
+SharpId.slnx
+src/
+  Core/            SharpId.Domain
+  Application/     SharpId.Application
+  Infrastructure/  SharpId.Persistence
+                   SharpId.Persistence.PostgreSql
+                   SharpId.Persistence.SqlServer
+                   SharpId.Infrastructure
+  API/             SharpId.Api
+tests/
+                   SharpId.Domain.UnitTests
+                   SharpId.Application.UnitTests
+                   SharpId.Infrastructure.UnitTests
+                   SharpId.Architecture.Tests
+                   SharpId.Api.IntegrationTests
+```
+
+The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API` and `Tests`.
+
+| Project | Holds |
+|---|---|
+| `SharpId.Domain` | Entities and domain rules |
+| `SharpId.Application` | Services, DTOs, validators, Mapster registers, `IRepository` contracts, `IUnitOfWork`, abstractions for crypto, cache and email |
+| `SharpId.Persistence` | `SharpIdDbContext`, repositories, EF configurations, value converters |
+| `SharpId.Persistence.PostgreSql`, `.SqlServer` | Provider migrations |
+| `SharpId.Infrastructure` | Crypto, cache, email, OpenIddict server setup, background jobs |
+| `SharpId.Api` | MVC controllers, Razor views, JSON API controllers, composition root |
+
+## Application conventions
+
+- Plain service classes, without a mediator.
+- FluentValidation for input validation.
+- Mapster with `IRegister` classes, entity to DTO only. Creating and updating go through Domain methods, which blocks mass assignment. A unit test runs `TypeAdapterConfig.Compile()`.
+- Expected failures return `Result<T>`; the API turns them into `ProblemDetails`.
+- JSON routes use `/api/v1/...`.
+- Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
+
+## Protocol
+
+- OpenIddict, with its EF Core stores ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)). `SharpId.Application` stays free of OpenIddict and manages clients through its own abstraction.
+- Authorization Code with mandatory PKCE, refresh token rotation, Client Credentials, discovery, `userinfo` and `id_token`. Implicit and Password grants stay disabled.
+- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope` and `role`.
+- Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes.
+- Default lifetimes, all configurable: authorization code 5 minutes, access token 15 minutes, refresh token 14 days.
+- Consent is set per client: `Explicit` by default, `Implicit` for first-party apps.
+
+## Users
+
+- A `User` entity in Domain, without ASP.NET Core Identity ([ADR-0002](adr/0002-custom-user-entity.md)).
+- `IPasswordHasher` backed by Microsoft's `PasswordHasher` (PBKDF2), at least 210,000 iterations, configurable. Hashes are upgraded on login.
+- `Registration__Enabled` defaults to on. When off, users are created through the Admin API.
+- Phone numbers stay unverified in v1.
+
+## Login UI
+
+- MVC controllers and Razor views in `SharpId.Api`, with logo and colors set by configuration.
+- `.resx` localization with English as default and Turkish included, selected by `Accept-Language`.
+- Antiforgery on every form. Error messages keep account existence hidden.
+
+## Personal data encryption
+
+See [ADR-0003](adr/0003-field-encryption-and-blind-index.md).
+
+- **Encrypted with AES-256-GCM:** email, phone, first name, last name, TOTP secret.
+- **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens.
+- `Encryption__MasterSecret` is the root. HKDF derives separate encryption and blind index keys. Each ciphertext records its key version.
+- Blind indexes use HMAC-SHA256 and allow exact-match lookup only. `IUserRepository.FindByEmailAsync` computes the index itself.
+- EF `ValueConverter`s in Persistence call `IFieldEncryptor`, so Application and Domain see plaintext.
+- Startup fails when the secret is missing or too short. Samples supply it through a Kubernetes or Docker Secret; a ConfigMap also works since it maps to the same key.
+
+### Secret rotation
+
+Set the new value in `Encryption__MasterSecret` and move the old one to `Encryption__PreviousSecrets__0`. A background job re-encrypts records, recomputes blind indexes and rewraps signing and Data Protection keys. Lookups check the hashes of all active keys until the job finishes, so there is no downtime.
+
+## Database
+
+- `Database__Provider` selects the provider. Each has its own migrations project.
+- `Database__AutoMigrate` defaults to on and runs migrations at startup.
+
+## Cache
+
+- `ICacheService` in Application over `IDistributedCache`. `Cache__Provider=Memory|Redis`, default `Memory`.
+- The cache holds re-readable data such as clients and scopes. Security state such as token revocation and lockout counters has the database as its source of truth, so `Memory` with several replicas risks brief staleness only.
+
+## Keys
+
+- Signing, encryption and Data Protection keys are generated on first start, encrypted with the master secret, stored in the database and rotated periodically ([ADR-0004](adr/0004-keys-in-database.md)).
+- A mounted certificate can be supplied through configuration instead.
+
+## Background jobs
+
+`BackgroundService`s, with a database lease so one replica runs a job at a time. Jobs: token pruning, key rotation, secret rotation, log retention.
+
+## Bootstrap and Admin API
+
+- The Admin API manages clients, scopes, users and roles and requires the `sharpid.admin` scope.
+- `Bootstrap__AdminClientSecret` creates the `sharpid-admin` Client Credentials client on first start. Without it the Admin API is disabled and everything else runs.
+- `Bootstrap__Clients__N__...` declares clients that are created when missing and left untouched when present.
+- `ApiDocs__Enabled` controls Scalar: on in Development, off in Production. Scalar lists JSON APIs only.
+
+## Email
+
+`Email__Provider=None|Smtp`, default `None`.
+
+- `None`: email confirmation is optional, password reset is disabled, and startup logs a warning.
+- `Smtp`: password reset is enabled and email confirmation is required.
+
+## Abuse protection
+
+- Account lockout stored in the database, effective across replicas.
+- The built-in rate limiter on login, register and token endpoints, by IP. Counters are per replica, which is accepted because lockout is the primary defense.
+
+## Logging
+
+- Serilog writes to the console and to the selected database. The structure allows more sinks later.
+- Sinks: `Serilog.Sinks.Postgresql.Alternative` and `Serilog.Sinks.MSSqlServer`, chosen by `Database__Provider`.
+- Default level is `Information`; `Microsoft.*` and `System.*` are `Warning`. Levels are configurable.
+- `Logging__Database__Enabled` defaults to on.
+- An EF migration creates the `Logs` table, and the sink's auto-create stays off to avoid races between replicas.
+- `Logging__RetentionDays` defaults to 30. A background job deletes older rows through a repository.
+- A failing log write never affects requests; the error goes to the console.
+- Logs contain user IDs only: no personal data, passwords or tokens.
+
+## Hosting
+
+- HTTP on port 8080 behind a TLS-terminating proxy.
+- `Server__Issuer` is required and fixes discovery URLs regardless of the `Host` header.
+- `Proxy__KnownNetworks` lists proxies whose forwarded headers are trusted.
+- `Server__RequireHttps` defaults to on. Turning it off for local development logs a warning.
+- Base image `aspnet:10.0-noble-chiseled-extra`, non-root and shell-less.
+- `/health/live` and `/health/ready`.
+- Samples for Compose (PostgreSQL, Redis, Mailpit), Swarm and Kubernetes.
+
+## Testing
+
+- **Unit:** xUnit and NSubstitute.
+- **Architecture:** NetArchTest enforces the layering rules on every build.
+- **Integration:** Testcontainers with real PostgreSQL, SQL Server and Redis, including the end-to-end Authorization Code Flow on both databases.
+
+## Repository
+
+- `main`, squash merged PRs, `feature/<issue>-<short-name>` branches, Conventional Commits.
+- Central Package Management, nullable enabled, warnings as errors.
+- Private during development, with Apache-2.0 from the start. CI builds and tests each PR and scans for secrets. `v*` tags publish amd64 and arm64 images to GHCR. The steps for going public are in `docs/public-release-checklist.md`.
+
+## Delivery slices
+
+| # | Slice | Contents |
+|---|---|---|
+| 1 | Skeleton | slnx, projects, build settings, architecture tests, CI |
+| 2 | Foundation | Configuration validation, provider selection, migrations, Serilog, health checks, dev Compose |
+| 3 | Encryption | `IFieldEncryptor`, blind index, value converters, secret validation |
+| 4 | Users | `User`, register, login, logout, Razor UI, password hasher |
+| 5 | OIDC core | Authorization Code with PKCE, consent, `userinfo`, keys in database |
+| 6 | Token lifecycle | Refresh rotation, Client Credentials, lease, token pruning, log retention |
+| 7 | Admin API | `sharpid-admin`, declared clients, management endpoints, Scalar |
+| 8 | Cache | `ICacheService`, Memory, Redis |
+| 9 | Email | SMTP, email confirmation, password reset |
+| 10 | Hardening | Lockout, rate limiting, TOTP MFA, recovery codes |
+| 11 | UI | Localization, branding |
+| 12 | Secret rotation | Re-encryption, blind index and key rewrap |
+| 13 | Distribution | Image, GHCR, Compose, Swarm, Kubernetes samples, docs |
+
+Production use needs slices 9 to 12 complete.
