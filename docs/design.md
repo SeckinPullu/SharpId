@@ -58,6 +58,15 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - JSON routes use `/api/v1/...`.
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
 
+### DbContext access
+
+`SharpIdDbContext` is reachable from these places only:
+
+- Repository classes in `SharpId.Persistence.Repositories`.
+- `SharpId.Persistence.Context`, which holds the DbContext, the `IUnitOfWork` implementation, the migration runner and DbContext registration.
+- Migration classes in the provider projects.
+- OpenIddict's EF Core stores ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
+
 ## Protocol
 
 - OpenIddict, with its EF Core stores ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)). `SharpId.Application` stays free of OpenIddict and manages clients through its own abstraction.

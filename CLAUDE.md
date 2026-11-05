@@ -28,7 +28,7 @@ Dependencies point inward: `Api -> Infrastructure, Persistence -> Application ->
 - Controllers live in `SharpId.Api/Controllers` and call Application services only.
 - Application services reach data through `IRepository`-derived contracts defined in `SharpId.Application`.
 - Repositories expose materialized results, and `IUnitOfWork` owns saving.
-- `SharpIdDbContext` is reached from repository classes and the `SharpId.Persistence.Context` namespace only. The sole exception is [ADR-0001](docs/adr/0001-openiddict-ef-core-stores.md).
+- `SharpIdDbContext` stays inside Persistence: see [DbContext access](docs/design.md#dbcontext-access) for the exact list.
 - Mapster maps entity to DTO. Writes go through Domain methods.
 - Personal data is encrypted at rest through `IFieldEncryptor`. Logs identify users by ID only.
 
