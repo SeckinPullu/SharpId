@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Options;
 using SharpId.Persistence.Repositories;
+using SharpId.Persistence.Validation;
 
 namespace SharpId.Persistence.Context;
 
@@ -14,6 +15,7 @@ public static class PersistenceRegistration
 
     public static IServiceCollection AddPersistence(this IServiceCollection services)
     {
+        services.AddSingleton<IValidateOptions<DatabaseOptions>, ConnectionStringValidator>();
         services.AddDbContext<SharpIdDbContext>((provider, builder) =>
             UseConfiguredProvider(builder, provider.GetRequiredService<IOptions<DatabaseOptions>>().Value));
 
@@ -25,7 +27,7 @@ public static class PersistenceRegistration
     }
 
     public static IHealthChecksBuilder AddDatabaseCheck(this IHealthChecksBuilder builder, params string[] tags) =>
-        builder.AddDbContextCheck<SharpIdDbContext>(tags: tags);
+        builder.AddCheck<DatabaseReadyHealthCheck>("database", tags: tags);
 
     private static void UseConfiguredProvider(DbContextOptionsBuilder builder, DatabaseOptions options)
     {

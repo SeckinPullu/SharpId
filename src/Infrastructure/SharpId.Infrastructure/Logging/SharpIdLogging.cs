@@ -23,7 +23,10 @@ public static class SharpIdLogging
         return services.AddSerilog(
             (provider, logger) =>
             {
-                ConfigureLevels(logger, configuration)
+                // The logger is built before the host validates options, and one error should name every bad setting.
+                provider.GetRequiredService<IStartupValidator>().Validate();
+
+                ApplyDefaultsAndSettings(logger, configuration)
                     .ReadFrom.Services(provider)
                     .Enrich.FromLogContext()
                     .WriteTo.Console(new RenderedCompactJsonFormatter());
@@ -36,7 +39,7 @@ public static class SharpIdLogging
             preserveStaticLogger: true);
     }
 
-    public static LoggerConfiguration ConfigureLevels(LoggerConfiguration logger, IConfiguration configuration) =>
+    public static LoggerConfiguration ApplyDefaultsAndSettings(LoggerConfiguration logger, IConfiguration configuration) =>
         logger.MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("System", LogEventLevel.Warning)

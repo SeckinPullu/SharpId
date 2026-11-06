@@ -28,7 +28,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
     }
 
     [Fact]
-    public async Task Disabled_auto_migration_leaves_the_database_empty()
+    public async Task Disabled_auto_migration_leaves_the_database_empty_and_not_ready()
     {
         var connectionString = await database.CreateDatabaseAsync();
         await using var factory = CreateFactory(connectionString, ("Database:AutoMigrate", "false"));
@@ -36,7 +36,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
 
         using var response = await client.GetAsync("/health/ready", Cancellation);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.False(await TableExistsAsync(connectionString, "Logs"));
     }
 
@@ -55,11 +55,26 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
     }
 
     [Fact]
+    public async Task Replicas_starting_together_create_a_missing_database()
+    {
+        var connectionString = database.MissingDatabaseConnectionString();
+        await using var first = CreateFactory(connectionString);
+        await using var second = CreateFactory(connectionString);
+        await using var third = CreateFactory(connectionString);
+
+        await Task.WhenAll(
+            Task.Run(() => first.CreateClient().Dispose(), Cancellation),
+            Task.Run(() => second.CreateClient().Dispose(), Cancellation),
+            Task.Run(() => third.CreateClient().Dispose(), Cancellation));
+
+        Assert.Equal(1, await MigrationCountAsync(connectionString));
+    }
+
+    [Fact]
     public async Task Unreachable_database_fails_readiness_while_liveness_stays_healthy()
     {
         await using var factory = CreateFactory(database.UnreachableConnectionString, ("Database:AutoMigrate", "false"));
         using var client = factory.CreateClient();
-        factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SharpId.Tests").LogError("sink cannot reach the database");
 
         using var live = await client.GetAsync("/health/live", Cancellation);
         using var ready = await client.GetAsync("/health/ready", Cancellation);
@@ -76,7 +91,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
         factory.CreateClient().Dispose();
         var marker = Guid.NewGuid().ToString("N");
 
-        factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SharpId.Tests").LogInformation("Marker {Marker}", marker);
+        CreateLogger(factory, "SharpId.Tests").LogInformation("Marker {Marker}", marker);
         var filter = $"{database.Quote("Message")} LIKE '%{marker}%'";
 
         Assert.True(await WaitForRowAsync(connectionString, filter));
@@ -94,11 +109,11 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
         var connectionString = await database.CreateDatabaseAsync();
         await using var factory = CreateFactory(connectionString);
         factory.CreateClient().Dispose();
-        var loggers = factory.Services.GetRequiredService<ILoggerFactory>();
+        var logger = CreateLogger(factory, "Microsoft.Tests");
         var marker = Guid.NewGuid().ToString("N");
 
-        loggers.CreateLogger("Microsoft.Tests").LogInformation("Framework {Marker}", marker);
-        loggers.CreateLogger("Microsoft.Tests").LogWarning("Warning {Marker}", marker);
+        logger.LogInformation("Framework {Marker}", marker);
+        logger.LogWarning("Warning {Marker}", marker);
 
         Assert.True(await WaitForRowAsync(connectionString, $"{database.Quote("Message")} LIKE 'Warning%{marker}%'"));
         Assert.Equal(0, await database.ScalarAsync<int>(
@@ -113,7 +128,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
         await using var factory = CreateFactory(connectionString, ("Logging:Database:Enabled", "false"));
         factory.CreateClient().Dispose();
 
-        factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SharpId.Tests").LogError("not stored");
+        CreateLogger(factory, "SharpId.Tests").LogError("not stored");
         await Task.Delay(TimeSpan.FromSeconds(7), Cancellation);
 
         Assert.Equal(0, await database.ScalarAsync<int>(connectionString, $"SELECT COUNT(*) FROM {database.Quote("Logs")}"));
@@ -140,14 +155,25 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
             Assert.NotNull(loaded);
             Assert.NotSame(entry, loaded);
             Assert.Equal("saved through the repository", loaded.Message);
+
+            scope.ServiceProvider.GetRequiredService<IRepository<LogEntry>>().Remove(loaded);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Cancellation);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<IRepository<LogEntry>>().FindByIdAsync(entry.Id, Cancellation));
         }
     }
+
+    private static ILogger CreateLogger(SharpIdFactory factory, string category) =>
+        factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger(category);
 
     private SharpIdFactory CreateFactory(string connectionString, params (string Key, string Value)[] settings)
     {
         var values = new Dictionary<string, string?>
         {
-            ["Database:Provider"] = database.Provider,
+            ["Database:Provider"] = database.Provider.ToString(),
             ["Database:ConnectionString"] = connectionString,
         };
 
@@ -190,11 +216,9 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
 
     private async Task<DateTimeOffset> SelectLogTimestampAsync(string connectionString, string filter)
     {
-        var epochSql = database.Provider == "PostgreSql"
-            ? $"SELECT EXTRACT(EPOCH FROM {database.Quote("Timestamp")})::bigint"
-            : $"SELECT DATEDIFF_BIG(SECOND, '1970-01-01T00:00:00+00:00', {database.Quote("Timestamp")})";
-
-        var seconds = await database.ScalarAsync<long>(connectionString, $"{epochSql} FROM {database.Quote("Logs")} WHERE {filter}");
+        var seconds = await database.ScalarAsync<long>(
+            connectionString,
+            $"SELECT {database.UnixSecondsSql("Timestamp")} FROM {database.Quote("Logs")} WHERE {filter}");
 
         return DateTimeOffset.FromUnixTimeSeconds(seconds);
     }

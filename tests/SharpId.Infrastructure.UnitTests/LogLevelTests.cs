@@ -39,6 +39,6 @@ public sealed class LogLevelTests
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
 
-        return SharpIdLogging.ConfigureLevels(new LoggerConfiguration(), configuration).CreateLogger();
+        return SharpIdLogging.ApplyDefaultsAndSettings(new LoggerConfiguration(), configuration).CreateLogger();
     }
 }

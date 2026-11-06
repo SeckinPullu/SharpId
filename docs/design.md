@@ -43,7 +43,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 | Project | Holds |
 |---|---|
 | `SharpId.Domain` | Entities and domain rules |
-| `SharpId.Application` | Services, DTOs, validators, Mapster registers, `IRepository` contracts, `IUnitOfWork`, abstractions for crypto, cache and email |
+| `SharpId.Application` | Services, DTOs, validators, options, Mapster registers, `IRepository` contracts, `IUnitOfWork`, abstractions for crypto, cache and email |
 | `SharpId.Persistence` | `SharpIdDbContext`, repositories, EF configurations, value converters |
 | `SharpId.Persistence.PostgreSql`, `.SqlServer` | Provider migrations |
 | `SharpId.Infrastructure` | Crypto, cache, email, OpenIddict server setup, background jobs |
@@ -52,7 +52,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 ## Application conventions
 
 - Plain service classes, without a mediator.
-- FluentValidation for input validation.
+- FluentValidation for user input. Configuration options use DataAnnotations and fail at startup.
 - Mapster with `IRegister` classes, entity to DTO only. Creating and updating go through Domain methods, which blocks mass assignment. A unit test runs `TypeAdapterConfig.Compile()`.
 - Expected failures return `Result<T>`; the API turns them into `ProblemDetails`.
 - JSON routes use `/api/v1/...`.
@@ -110,7 +110,9 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 ## Database
 
 - `Database__Provider` selects the provider. Each has its own migrations project.
-- `Database__AutoMigrate` defaults to on and runs migrations at startup.
+- `Database__AutoMigrate` defaults to on and runs migrations at startup. Failed attempts retry for about 25 seconds, so replicas can race to create a missing database and the server can still be starting.
+- On SQL Server, several replicas creating a missing database together can take about a minute, because EF Core's `ALTER DATABASE` waits for the other connections and then times out before the retry succeeds. Later starts are not affected.
+- A malformed connection string stops startup with an error that does not repeat its contents.
 
 ## Cache
 
@@ -149,7 +151,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 - Serilog writes to the console and to the selected database. The structure allows more sinks later.
 - Sinks: `Serilog.Sinks.Postgresql.Alternative` and `Serilog.Sinks.MSSqlServer`, chosen by `Database__Provider`.
-- Default level is `Information`; `Microsoft.*` and `System.*` are `Warning`. The `Serilog__MinimumLevel` settings change them.
+- Default level is `Information`; `Microsoft.*` and `System.*` are `Warning`. Levels are configurable.
 - `Logging__Database__Enabled` defaults to on.
 - An EF migration creates the `Logs` table, and the sink's auto-create stays off to avoid races between replicas.
 - `Logging__RetentionDays` defaults to 30. A background job deletes older rows through a repository.
@@ -163,7 +165,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - `Proxy__KnownNetworks` lists proxies whose forwarded headers are trusted.
 - `Server__RequireHttps` defaults to on. Turning it off for local development logs a warning.
 - Base image `aspnet:10.0-noble-chiseled-extra`, non-root and shell-less.
-- `/health/live` and `/health/ready`.
+- `/health/live` checks nothing but the process. `/health/ready` fails while the database is unreachable or has pending migrations.
 - Samples for Compose (PostgreSQL, Redis, Mailpit), Swarm and Kubernetes.
 
 ## Testing

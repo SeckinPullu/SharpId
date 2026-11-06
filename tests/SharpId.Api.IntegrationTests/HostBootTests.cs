@@ -11,7 +11,7 @@ public sealed class HostBootTests
         await using var factory = new SharpIdFactory(new Dictionary<string, string?>
         {
             ["Database:Provider"] = "PostgreSql",
-            ["Database:ConnectionString"] = "Host=127.0.0.1;Port=1;Database=x;Username=x;Password=x;Timeout=1",
+            ["Database:ConnectionString"] = ApiProcess.UnreachablePostgreSql,
             ["Database:AutoMigrate"] = "false",
             ["Logging:Database:Enabled"] = "false",
         });

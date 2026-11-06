@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.Logging;
 using SharpId.Persistence.Context;
@@ -29,8 +30,17 @@ internal static class HostingExtensions
         app.UseHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
         app.UseHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) });
         app.MapControllers();
+        app.Lifetime.ApplicationStarted.Register(() => WarnAboutInsecureSettings(app));
 
         return app;
+    }
+
+    private static void WarnAboutInsecureSettings(WebApplication app)
+    {
+        if (!app.Services.GetRequiredService<IOptions<ServerOptions>>().Value.RequireHttps)
+        {
+            app.Logger.LogWarning("Server:RequireHttps is off, which is safe for local development only");
+        }
     }
 
     private static IServiceCollection AddValidatedOptions<TOptions>(
