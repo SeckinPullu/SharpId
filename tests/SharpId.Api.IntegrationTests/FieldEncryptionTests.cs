@@ -89,6 +89,48 @@ public abstract class FieldEncryptionTests(DatabaseFixture database)
         Assert.Equal(Email, (await LoadAsync(connectionString, Encryptor, first.Id)).Email);
     }
 
+    [Fact]
+    public async Task Queries_that_would_run_on_ciphertext_fail_loudly()
+    {
+        var connectionString = await CreateSchemaAsync();
+        await SaveAsync(connectionString, Encryptor, new PersonRecord { Email = Email, Nickname = "ada" });
+        await using var context = CreateContext(connectionString, Encryptor);
+        string[] emails = [Email];
+
+        Func<Task>[] queries =
+        [
+            () => context.People.Where(person => person.Email == Email).ToListAsync(Cancellation),
+            () => context.People.Where(person => person.Email!.Contains("ada")).ToListAsync(Cancellation),
+            () => context.People.Where(person => person.Email!.StartsWith("ada")).ToListAsync(Cancellation),
+            () => context.People.Where(person => emails.Contains(person.Email)).ToListAsync(Cancellation),
+            () => context.People.Where(person => EF.Property<string>(person, "Email") == Email).ToListAsync(Cancellation),
+            () => context.People.Where(person => string.IsNullOrEmpty(person.Email)).ToListAsync(Cancellation),
+            () => context.People.OrderBy(person => person.Email).ToListAsync(Cancellation),
+            () => context.People.Select(person => person.Email ?? "none").ToListAsync(Cancellation),
+            () => context.People.Select(person => person.Email!.ToLower()).ToListAsync(Cancellation),
+        ];
+
+        foreach (var query in queries)
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(query);
+            Assert.Contains("PersonRecord.Email' is encrypted", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Queries_that_do_not_inspect_ciphertext_still_work()
+    {
+        var connectionString = await CreateSchemaAsync();
+        var person = await SaveAsync(connectionString, Encryptor, new PersonRecord { Email = Email, Nickname = "ada" });
+        await SaveAsync(connectionString, Encryptor, new PersonRecord { Email = null, Nickname = "anonymous" });
+        await using var context = CreateContext(connectionString, Encryptor);
+
+        Assert.Equal(Email, await context.People.Where(p => p.Id == person.Id).Select(p => p.Email).SingleAsync(Cancellation));
+        Assert.Equal(Email, (await context.People.SingleAsync(p => p.Nickname == "ada", Cancellation)).Email);
+        Assert.Equal(1, await context.People.CountAsync(p => p.Email == null, Cancellation));
+        Assert.Equal(1, await context.People.CountAsync(p => p.Email != null, Cancellation));
+    }
+
     private async Task<string> CreateSchemaAsync()
     {
         var connectionString = await database.CreateDatabaseAsync();
@@ -101,9 +143,9 @@ public abstract class FieldEncryptionTests(DatabaseFixture database)
     private EncryptionTestDbContext CreateContext(string connectionString, IFieldEncryptor encryptor)
     {
         var builder = new DbContextOptionsBuilder<EncryptionTestDbContext>();
-        database.UseProvider(builder, connectionString);
+        database.UseProvider(builder, connectionString).UseFieldEncryption();
 
-        return new EncryptionTestDbContext(builder.UseFieldEncryption().Options, encryptor);
+        return new EncryptionTestDbContext(builder.Options, encryptor);
     }
 
     private async Task<PersonRecord> SaveAsync(string connectionString, IFieldEncryptor encryptor, PersonRecord person)

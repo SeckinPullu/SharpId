@@ -5,10 +5,9 @@ namespace SharpId.Infrastructure.UnitTests;
 
 public sealed class FieldEncryptorTests
 {
-    private const string Secret = "unit-test-master-secret-0123456789abcdef";
     private const string Context = "User.Email";
 
-    private readonly AesGcmFieldEncryptor _encryptor = new(EncryptionKey.Derive(Secret));
+    private readonly AesGcmFieldEncryptor _encryptor = new(DerivedKeys.From(TestSecrets.Primary));
 
     [Theory]
     [InlineData("")]
@@ -51,7 +50,7 @@ public sealed class FieldEncryptorTests
     [Fact]
     public void Decrypting_with_another_secret_fails()
     {
-        var other = new AesGcmFieldEncryptor(EncryptionKey.Derive("another-master-secret-0123456789abcdef"));
+        var other = new AesGcmFieldEncryptor(DerivedKeys.From(TestSecrets.Other));
 
         var exception = Assert.ThrowsAny<CryptographicException>(
             () => other.Decrypt(_encryptor.Encrypt("ada@example.com", Context), Context));
@@ -68,17 +67,22 @@ public sealed class FieldEncryptorTests
     [Fact]
     public void Ciphertext_starts_with_the_format_and_key_id()
     {
-        var key = EncryptionKey.Derive(Secret);
+        var keys = DerivedKeys.From(TestSecrets.Primary);
         var ciphertext = Convert.FromBase64String(_encryptor.Encrypt("ada@example.com", Context));
 
         Assert.Equal(1, ciphertext[0]);
-        Assert.Equal(key.Id, ciphertext[1..(1 + EncryptionKey.IdSize)]);
+        Assert.Equal(keys.Id.ToArray(), ciphertext[1..(1 + DerivedKeys.IdSize)]);
     }
+
+    [Fact]
+    public void Invalid_unicode_is_rejected_rather_than_replaced() =>
+        Assert.ThrowsAny<ArgumentException>(() => _encryptor.Encrypt("a\uD800", Context));
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public void A_context_is_required(string? context)
+    [InlineData("User\0Email")]
+    public void A_valid_context_is_required(string? context)
     {
         Assert.ThrowsAny<ArgumentException>(() => _encryptor.Encrypt("value", context!));
         Assert.ThrowsAny<ArgumentException>(() => _encryptor.Decrypt("value", context!));

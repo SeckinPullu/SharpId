@@ -1,10 +1,9 @@
 using System.Security.Cryptography;
-using System.Text;
 
 namespace SharpId.Infrastructure.Security;
 
 /// <summary>Keys derived from one master secret; changing the derivation makes stored data unreadable.</summary>
-internal sealed class EncryptionKey
+internal sealed class DerivedKeys
 {
     public const int IdSize = 4;
     private const int KeySize = 32;
@@ -14,25 +13,29 @@ internal sealed class EncryptionKey
     private static readonly byte[] EncryptionInfo = "SharpId field encryption v1"u8.ToArray();
     private static readonly byte[] BlindIndexInfo = "SharpId blind index v1"u8.ToArray();
 
-    private EncryptionKey(byte[] id, byte[] encryptionKey, byte[] blindIndexKey)
+    private readonly byte[] _id;
+    private readonly byte[] _encryptionKey;
+    private readonly byte[] _blindIndexKey;
+
+    private DerivedKeys(byte[] id, byte[] encryptionKey, byte[] blindIndexKey)
     {
-        Id = id;
-        EncryptionKeyBytes = encryptionKey;
-        BlindIndexKeyBytes = blindIndexKey;
+        _id = id;
+        _encryptionKey = encryptionKey;
+        _blindIndexKey = blindIndexKey;
     }
 
-    public byte[] Id { get; }
+    public ReadOnlySpan<byte> Id => _id;
 
-    public byte[] EncryptionKeyBytes { get; }
+    public ReadOnlySpan<byte> EncryptionKey => _encryptionKey;
 
-    public byte[] BlindIndexKeyBytes { get; }
+    public ReadOnlySpan<byte> BlindIndexKey => _blindIndexKey;
 
-    public static EncryptionKey Derive(string masterSecret)
+    public static DerivedKeys From(string masterSecret)
     {
         ArgumentException.ThrowIfNullOrEmpty(masterSecret);
-        var secret = Encoding.UTF8.GetBytes(masterSecret);
+        var secret = StrictText.Encode(masterSecret);
 
-        return new EncryptionKey(
+        return new DerivedKeys(
             HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, IdSize, Salt, IdInfo),
             HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, KeySize, Salt, EncryptionInfo),
             HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, KeySize, Salt, BlindIndexInfo));

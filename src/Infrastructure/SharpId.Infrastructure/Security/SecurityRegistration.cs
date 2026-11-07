@@ -10,7 +10,7 @@ public static class SecurityRegistration
     public static IServiceCollection AddFieldEncryption(this IServiceCollection services)
     {
         services.AddSingleton(provider =>
-            EncryptionKey.Derive(provider.GetRequiredService<IOptions<EncryptionOptions>>().Value.MasterSecret!));
+            DerivedKeys.From(provider.GetRequiredService<IOptions<EncryptionOptions>>().Value.MasterSecret!));
         services.AddSingleton<IFieldEncryptor, AesGcmFieldEncryptor>();
         services.AddSingleton<IBlindIndexer, HmacBlindIndexer>();
 
