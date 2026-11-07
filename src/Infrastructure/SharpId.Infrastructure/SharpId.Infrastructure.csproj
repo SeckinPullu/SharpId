@@ -8,6 +8,9 @@
     <PackageReference Include="Serilog.Sinks.Postgresql.Alternative" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SharpId.Infrastructure.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\Application\SharpId.Application\SharpId.Application.csproj" />
   </ItemGroup>
 </Project>

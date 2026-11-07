@@ -1,6 +1,7 @@
 using System.Data.Common;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SharpId.Application.Options;
 using Testcontainers.MsSql;
@@ -51,6 +52,17 @@ public abstract class DatabaseFixture(IDatabaseContainer container) : IAsyncLife
         return value is null or DBNull ? default : (T)Convert.ChangeType(value, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    public async Task ExecuteAsync(string connectionString, string sql)
+    {
+        await using var connection = CreateConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public abstract DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder builder, string connectionString);
+
     public abstract string Quote(string identifier);
 
     public abstract string UnixSecondsSql(string column);
@@ -72,6 +84,9 @@ public sealed class PostgreSqlFixture() : DatabaseFixture(new PostgreSqlBuilder(
 
     public override string UnixSecondsSql(string column) => $"EXTRACT(EPOCH FROM {Quote(column)})::bigint";
 
+    public override DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder builder, string connectionString) =>
+        builder.UseNpgsql(connectionString);
+
     protected override DbConnection CreateConnection(string connectionString) => new NpgsqlConnection(connectionString);
 
     protected override string WithDatabase(string connectionString, string database) =>
@@ -88,6 +103,9 @@ public sealed class SqlServerFixture() : DatabaseFixture(new MsSqlBuilder("mcr.m
 
     public override string UnixSecondsSql(string column) =>
         $"DATEDIFF_BIG(SECOND, '1970-01-01T00:00:00+00:00', {Quote(column)})";
+
+    public override DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder builder, string connectionString) =>
+        builder.UseSqlServer(connectionString);
 
     protected override DbConnection CreateConnection(string connectionString) => new SqlConnection(connectionString);
 

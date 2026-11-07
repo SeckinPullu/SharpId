@@ -16,6 +16,12 @@ A standalone OpenID Connect server for .NET 10. Pull the image, set a few config
 
 Requires the .NET 10 SDK and Docker. Integration tests start their own databases with Testcontainers.
 
+`appsettings.Development.json` holds development-only values. Production needs its own `Encryption__MasterSecret`; losing it makes encrypted data unrecoverable:
+
+```bash
+openssl rand -base64 32
+```
+
 Start the local dependencies, then run the API:
 
 ```bash

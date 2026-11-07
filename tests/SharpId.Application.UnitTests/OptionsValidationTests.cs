@@ -67,6 +67,24 @@ public sealed class OptionsValidationTests
     public void Logging_options_reject_out_of_range_retention(int days) =>
         AssertInvalid(new LoggingOptions { RetentionDays = days }, nameof(LoggingOptions.RetentionDays));
 
+    [Fact]
+    public void Encryption_options_accept_a_32_byte_secret() =>
+        Assert.Empty(Validate(new EncryptionOptions { MasterSecret = new string('s', 32) }));
+
+    [Fact]
+    public void Encryption_options_count_bytes_rather_than_characters() =>
+        Assert.Empty(Validate(new EncryptionOptions { MasterSecret = new string('ç', 16) }));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Encryption_options_require_a_secret(string? secret) =>
+        AssertInvalid(new EncryptionOptions { MasterSecret = secret }, nameof(EncryptionOptions.MasterSecret));
+
+    [Fact]
+    public void Encryption_options_reject_a_short_secret() =>
+        AssertInvalid(new EncryptionOptions { MasterSecret = new string('s', 31) }, nameof(EncryptionOptions.MasterSecret));
+
     private static List<ValidationResult> Validate(object options)
     {
         var results = new List<ValidationResult>();

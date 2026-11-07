@@ -57,6 +57,7 @@ public sealed class RunningProcessTests
                 ("Database__Provider", "PostgreSql"),
                 ("Database__ConnectionString", ApiProcess.UnreachablePostgreSql),
                 ("Database__AutoMigrate", "false"),
+                ("Encryption__MasterSecret", TestSecrets.MasterSecret),
                 .. settings,
             ]);
 

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.Logging;
+using SharpId.Infrastructure.Security;
 using SharpId.Persistence.Context;
 
 namespace SharpId.Api;
@@ -15,9 +16,11 @@ internal static class HostingExtensions
         builder.Services
             .AddValidatedOptions<DatabaseOptions>(builder.Configuration, DatabaseOptions.SectionName)
             .AddValidatedOptions<ServerOptions>(builder.Configuration, ServerOptions.SectionName)
-            .AddValidatedOptions<LoggingOptions>(builder.Configuration, LoggingOptions.SectionName);
+            .AddValidatedOptions<LoggingOptions>(builder.Configuration, LoggingOptions.SectionName)
+            .AddValidatedOptions<EncryptionOptions>(builder.Configuration, EncryptionOptions.SectionName);
 
         builder.Services.AddSharpIdLogging(builder.Configuration);
+        builder.Services.AddFieldEncryption();
         builder.Services.AddPersistence();
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag);
         builder.Services.AddControllersWithViews();
