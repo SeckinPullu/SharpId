@@ -27,6 +27,17 @@ public sealed class LayeringTests
     public static TheoryData<string> ProviderAssemblyNames =>
         new(AssemblyName(PostgreSqlAssembly), AssemblyName(SqlServerAssembly));
 
+    [Theory]
+    [InlineData("SharpId.Persistence.Context.SharpIdDbContext")]
+    public void Persistence_types_named_by_the_rules_exist(string typeName) =>
+        Assert.NotNull(PersistenceAssembly.GetType(typeName));
+
+    [Theory]
+    [InlineData("SharpId.Application.Abstractions.Persistence.IRepository`1")]
+    [InlineData("SharpId.Application.Abstractions.Persistence.IUnitOfWork")]
+    public void Application_types_named_by_the_rules_exist(string typeName) =>
+        Assert.NotNull(ApplicationAssembly.GetType(typeName));
+
     [Fact]
     public void Domain_references_only_the_base_class_library() =>
         Assert.Empty(SharpIdRules.DisallowedDomainReferences(DomainAssembly));

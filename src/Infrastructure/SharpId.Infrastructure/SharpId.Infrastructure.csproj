@@ -1,5 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.MSSqlServer" />
+    <PackageReference Include="Serilog.Sinks.Postgresql.Alternative" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\Application\SharpId.Application\SharpId.Application.csproj" />
   </ItemGroup>
 </Project>

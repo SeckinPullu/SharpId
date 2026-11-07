@@ -14,7 +14,19 @@ A standalone OpenID Connect server for .NET 10. Pull the image, set a few config
 
 ## Development
 
-Requires the .NET 10 SDK and Docker.
+Requires the .NET 10 SDK and Docker. Integration tests start their own databases with Testcontainers.
+
+Start the local dependencies, then run the API:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+```bash
+dotnet run --project src/API/SharpId.Api
+```
+
+Build and test:
 
 ```bash
 dotnet build SharpId.slnx

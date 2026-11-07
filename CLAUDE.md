@@ -32,6 +32,12 @@ Dependencies point inward: `Api -> Infrastructure, Persistence -> Application ->
 - Mapster maps entity to DTO. Writes go through Domain methods.
 - Personal data is encrypted at rest through `IFieldEncryptor`. Logs identify users by ID only.
 
+## Migrations
+
+A model change needs a migration in both providers. Run this once per provider project, after `dotnet tool restore`:
+
+`dotnet ef migrations add <Name> --project <provider> --startup-project <provider> --output-dir Migrations`
+
 ## Code style
 
 - Comments are rare and explain why. XML summaries are one short sentence.
