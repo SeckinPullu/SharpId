@@ -79,6 +79,14 @@ public sealed class SharpIdRulesTests
         Assert.Contains("SharpId.Infrastructure.Jobs.OpenIddictStoreConsumer", SharpIdRules.OpenIddictEfStoreUsers(Fixtures));
 
     [Fact]
+    public void Field_encryptor_rule_detects_a_service_encrypting_by_hand() =>
+        Assert.Contains("SharpId.Application.Services.ManualEncryptionService", SharpIdRules.FieldEncryptorUsers(Fixtures));
+
+    [Fact]
+    public void Field_encryptor_rule_accepts_the_abstraction_itself() =>
+        Assert.DoesNotContain("SharpId.Application.Abstractions.Security.IFieldEncryptor", SharpIdRules.FieldEncryptorUsers(Fixtures));
+
+    [Fact]
     public void DbContext_placement_rule_detects_a_misplaced_context() =>
         Assert.Contains("SharpId.Persistence.Data.RogueDbContext", SharpIdRules.MisplacedDbContexts(Fixtures));
 

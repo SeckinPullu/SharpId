@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using SharpId.Persistence.Context;
+using SharpId.Persistence.Encryption;
 
 namespace SharpId.Persistence.PostgreSql.Migrations;
 
@@ -13,6 +14,6 @@ internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<S
             .UseNpgsql("Host=localhost", provider => provider.MigrationsAssembly(typeof(AssemblyMarker).Assembly.GetName().Name))
             .Options;
 
-        return new SharpIdDbContext(options);
+        return new SharpIdDbContext(options, DesignTimeFieldEncryptor.Instance);
     }
 }

@@ -30,7 +30,7 @@ Dependencies point inward: `Api -> Infrastructure, Persistence -> Application ->
 - Repositories expose materialized results, and `IUnitOfWork` owns saving.
 - Only the places listed under [DbContext access](docs/design.md#dbcontext-access) reach `SharpIdDbContext`.
 - Mapster maps entity to DTO. Writes go through Domain methods.
-- Personal data is encrypted at rest through `IFieldEncryptor`. Logs identify users by ID only.
+- Personal data is encrypted at rest: mark the property with `IsEncrypted("<Entity>.<Property>")` in its EF configuration. That context string is part of the stored ciphertext, so keep it unchanged even when the property is renamed. Logs identify users by ID only.
 
 ## Migrations
 

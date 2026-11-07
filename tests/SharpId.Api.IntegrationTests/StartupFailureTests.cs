@@ -10,49 +10,81 @@ public sealed class StartupFailureTests
     private const string ProviderRequired = "The Provider field is required.";
     private const string ConnectionStringRequired = "The ConnectionString field is required.";
     private const string IssuerRequired = "The Issuer field is required.";
+    private const string MasterSecretRequired = "The MasterSecret field is required.";
 
-    private static readonly (string, string) Issuer = ("Server__Issuer", "https://auth.example.com");
-    private static readonly (string, string) PostgreSql = ("Database__Provider", "PostgreSql");
-    private static readonly (string, string) SqlServer = ("Database__Provider", "SqlServer");
-    private static readonly (string, string) Connection = ("Database__ConnectionString", ApiProcess.UnreachablePostgreSql);
+    private const string ProviderKey = "Database__Provider";
+    private const string ConnectionStringKey = "Database__ConnectionString";
+    private const string IssuerKey = "Server__Issuer";
+    private const string MasterSecretKey = "Encryption__MasterSecret";
+
+    private static readonly Dictionary<string, string> ValidSettings = new()
+    {
+        [ProviderKey] = "PostgreSql",
+        [ConnectionStringKey] = ApiProcess.UnreachablePostgreSql,
+        [IssuerKey] = "https://auth.example.com",
+        [MasterSecretKey] = TestSecrets.MasterSecret,
+    };
 
     [Fact]
     public Task Missing_provider_stops_startup() =>
-        AssertStartupFailsAsync([ProviderRequired], Connection, Issuer);
+        AssertStartupFailsAsync([ProviderRequired], Without(ProviderKey));
 
     [Fact]
     public Task Missing_connection_string_stops_startup() =>
-        AssertStartupFailsAsync([ConnectionStringRequired], PostgreSql, Issuer);
+        AssertStartupFailsAsync([ConnectionStringRequired], Without(ConnectionStringKey));
 
     [Fact]
     public Task Missing_issuer_stops_startup() =>
-        AssertStartupFailsAsync([IssuerRequired], PostgreSql, Connection);
+        AssertStartupFailsAsync([IssuerRequired], Without(IssuerKey));
+
+    [Fact]
+    public Task Missing_master_secret_stops_startup() =>
+        AssertStartupFailsAsync([MasterSecretRequired], Without(MasterSecretKey));
 
     [Fact]
     public Task Every_missing_setting_is_named_in_one_error() =>
-        AssertStartupFailsAsync([ProviderRequired, ConnectionStringRequired, IssuerRequired]);
+        AssertStartupFailsAsync([ProviderRequired, ConnectionStringRequired, IssuerRequired, MasterSecretRequired], []);
 
     [Fact]
     public Task Unknown_provider_stops_startup() =>
-        AssertStartupFailsAsync(["Database:Provider"], ("Database__Provider", "Oracle"), Connection, Issuer);
+        AssertStartupFailsAsync(["Database:Provider"], With((ProviderKey, "Oracle")));
 
     [Fact]
     public Task Malformed_postgresql_connection_string_stops_startup_without_echoing_it() =>
         AssertStartupFailsAsync(
             ["ConnectionString is not a valid PostgreSql connection string."],
-            PostgreSql, ("Database__ConnectionString", $"Port={Secret}"), Issuer);
+            With((ConnectionStringKey, $"Port={Secret}")));
 
     [Fact]
     public Task Malformed_sqlserver_connection_string_stops_startup_without_echoing_it() =>
         AssertStartupFailsAsync(
             ["ConnectionString is not a valid SqlServer connection string."],
-            SqlServer, ("Database__ConnectionString", $"Connect Timeout={Secret}"), Issuer);
+            With((ProviderKey, "SqlServer"), (ConnectionStringKey, $"Connect Timeout={Secret}")));
+
+    [Fact]
+    public Task Short_master_secret_stops_startup_without_echoing_it() =>
+        AssertStartupFailsAsync(["MasterSecret must be at least 32 bytes."], With((MasterSecretKey, Secret)));
 
     [Fact]
     public Task Unreachable_database_stops_startup_while_auto_migration_is_on() =>
-        AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], PostgreSql, Connection, Issuer);
+        AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], With());
 
-    private static async Task AssertStartupFailsAsync(string[] expected, params (string Key, string Value)[] settings)
+    private static (string Key, string Value)[] Without(string key) =>
+        ValidSettings.Where(setting => setting.Key != key).Select(setting => (setting.Key, setting.Value)).ToArray();
+
+    private static (string Key, string Value)[] With(params (string Key, string Value)[] overrides)
+    {
+        var settings = new Dictionary<string, string>(ValidSettings);
+
+        foreach (var (key, value) in overrides)
+        {
+            settings[key] = value;
+        }
+
+        return settings.Select(setting => (setting.Key, setting.Value)).ToArray();
+    }
+
+    private static async Task AssertStartupFailsAsync(string[] expected, (string Key, string Value)[] settings)
     {
         using var api = ApiProcess.Start(Urls, settings);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);

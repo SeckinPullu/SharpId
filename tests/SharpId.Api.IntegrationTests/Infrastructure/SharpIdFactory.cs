@@ -11,7 +11,11 @@ internal sealed class SharpIdFactory(IReadOnlyDictionary<string, string?> settin
     {
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration(configuration => configuration
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Server:Issuer"] = "https://auth.example.com" })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Server:Issuer"] = "https://auth.example.com",
+                ["Encryption:MasterSecret"] = TestSecrets.MasterSecret,
+            })
             .AddInMemoryCollection(settings));
     }
 }

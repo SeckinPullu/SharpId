@@ -98,9 +98,12 @@ See [ADR-0003](adr/0003-field-encryption-and-blind-index.md).
 
 - **Encrypted with AES-256-GCM:** email, phone, first name, last name, TOTP secret.
 - **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens.
-- `Encryption__MasterSecret` is the root. HKDF derives separate encryption and blind index keys. Each ciphertext records its key version.
+- `Encryption__MasterSecret` is the root and must be at least 32 bytes; `openssl rand -base64 32` makes a suitable value. HKDF-SHA256 derives separate encryption and blind index keys and a 4-byte key id.
+- A stored value is `base64(format | key id | nonce | ciphertext | tag)`. The key id is the key version, and because it comes from the secret it stays stable across rotation.
+- Each encrypted property has a fixed context such as `User.Email`. The context and the header are authenticated, so moving a ciphertext to another column or editing its header fails decryption. Contexts never change once data exists.
+- A query that compares, sorts or transforms an encrypted property throws instead of silently matching ciphertext. Null checks and plain projections are allowed.
 - Blind indexes use HMAC-SHA256 and allow exact-match lookup only. `IUserRepository.FindByEmailAsync` computes the index itself.
-- EF `ValueConverter`s in Persistence call `IFieldEncryptor`, so Application and Domain see plaintext.
+- EF `ValueConverter`s in Persistence call `IFieldEncryptor`, so Application and Domain see plaintext. Entity configurations mark properties with `IsEncrypted("<context>")`.
 - Startup fails when the secret is missing or too short. Samples supply it through a Kubernetes or Docker Secret; a ConfigMap also works since it maps to the same key.
 
 ### Secret rotation

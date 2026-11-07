@@ -18,6 +18,8 @@ internal static class SharpIdRules
     private const string DbContextType = "SharpId.Persistence.Context.SharpIdDbContext";
     private const string RepositoriesNamespace = "SharpId.Persistence.Repositories";
     private const string ControllersNamespace = "SharpId.Api.Controllers";
+    private const string SecurityAbstractions = "SharpId.Application.Abstractions.Security";
+    private const string FieldEncryptorType = "SharpId.Application.Abstractions.Security.IFieldEncryptor";
 
     public static IReadOnlyList<string> DisallowedDomainReferences(Assembly domain) =>
         ArchitectureRule.FindReferencesOutsideAllowlist(domain, "System");
@@ -60,6 +62,9 @@ internal static class SharpIdRules
 
     public static IReadOnlyList<string> OpenIddictEfStoreUsers(Assembly layer) =>
         ArchitectureRule.FindDependents(layer, OpenIddictEfStores);
+
+    public static IReadOnlyList<string> FieldEncryptorUsers(Assembly layer) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(layer, [SecurityAbstractions], FieldEncryptorType);
 
     public static IReadOnlyList<string> MisplacedDbContexts(Assembly assembly) =>
         ArchitectureRule.FindMatchingTypesOutsideNamespace(assembly, DerivesFromDbContext, ContextNamespace);

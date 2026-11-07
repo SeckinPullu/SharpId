@@ -81,6 +81,10 @@ public sealed class LayeringTests
         Assert.Empty(LayersAbovePersistence.SelectMany(SharpIdRules.OpenIddictEfStoreUsers));
 
     [Fact]
+    public void Only_persistence_and_infrastructure_encrypt_fields() =>
+        Assert.Empty(new[] { ApplicationAssembly, ApiAssembly, DomainAssembly }.SelectMany(SharpIdRules.FieldEncryptorUsers));
+
+    [Fact]
     public void DbContext_types_live_in_the_context_namespace() =>
         Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.MisplacedDbContexts));
 

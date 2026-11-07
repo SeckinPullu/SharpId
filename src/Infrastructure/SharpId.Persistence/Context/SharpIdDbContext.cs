@@ -1,9 +1,17 @@
 using Microsoft.EntityFrameworkCore;
+using SharpId.Application.Abstractions.Security;
+using SharpId.Persistence.Encryption;
 
 namespace SharpId.Persistence.Context;
 
-public sealed class SharpIdDbContext(DbContextOptions<SharpIdDbContext> options) : DbContext(options)
+public sealed class SharpIdDbContext(DbContextOptions<SharpIdDbContext> options, IFieldEncryptor fieldEncryptor)
+    : DbContext(options), IFieldEncryptingDbContext
 {
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    public IFieldEncryptor FieldEncryptor { get; } = fieldEncryptor;
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SharpIdDbContext).Assembly);
+        modelBuilder.ApplyFieldEncryption(FieldEncryptor);
+    }
 }
