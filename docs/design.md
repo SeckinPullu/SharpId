@@ -55,7 +55,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - FluentValidation for user input. Configuration options use DataAnnotations and fail at startup.
 - Mapster with `IRegister` classes, entity to DTO only. Creating and updating go through Domain methods, which blocks mass assignment. A unit test runs `TypeAdapterConfig.Compile()`.
 - Expected failures return `Result<T>`; the API turns them into `ProblemDetails`.
-- JSON routes use `/api/v1/...`.
+- JSON routes use `/api/v1/...`. JSON helpers of the login UI, such as `/account/validate-email`, live under `/account`, are unversioned and stay out of Scalar.
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
 - Repository contracts and `IUnitOfWork` live in `SharpId.Application.Abstractions.Persistence`.
 - Controllers exchange DTOs with Application services and never touch Domain entities.
@@ -83,14 +83,19 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 
 - A `User` entity in Domain, without ASP.NET Core Identity ([ADR-0002](adr/0002-custom-user-entity.md)).
 - `IPasswordHasher` backed by Microsoft's `PasswordHasher` (PBKDF2), at least 210,000 iterations, configurable. Hashes are upgraded on login.
-- `Registration__Enabled` defaults to on. When off, users are created through the Admin API.
+- `Registration__Enabled` defaults to on. When off, the register routes return 404 and users are created through the Admin API.
+- Passwords are 8 to 128 characters with an uppercase letter, a lowercase letter, a digit and a special character. Sign-in checks only the maximum length.
+- Registration checks the email first through `/account/validate-email`, then takes the password, and signs the user in when it succeeds.
+- Inactive users cannot sign in and are told the same as an unknown email.
 - Phone numbers stay unverified in v1.
 
 ## Login UI
 
 - MVC controllers and Razor views in `SharpId.Api`, with logo and colors set by configuration.
 - `.resx` localization with English as default and Turkish included, selected by `Accept-Language`.
-- Antiforgery on every form. Error messages keep account existence hidden.
+- Antiforgery on every form and on the UI's JSON helpers.
+- Login errors keep account existence hidden. Registration tells whether an email is taken ([ADR-0005](adr/0005-registration-reveals-taken-emails.md)).
+- The session cookie `__Host-sharpid` is HttpOnly, Secure and SameSite=Lax, lasts for the browser session with 8 hours of sliding expiration, and holds `sub` only. With `Server__RequireHttps` off, the session and antiforgery cookies drop the `__Host-` prefix and the Secure flag so plain HTTP development works.
 
 ## Personal data encryption
 
@@ -148,7 +153,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 ## Abuse protection
 
 - Account lockout stored in the database, effective across replicas.
-- The built-in rate limiter on login, register and token endpoints, by IP. Counters are per replica, which is accepted because lockout is the primary defense.
+- The built-in rate limiter on login, register, email validation and token endpoints, by IP. Counters are per replica, which is accepted because lockout is the primary defense.
 
 ## Logging
 

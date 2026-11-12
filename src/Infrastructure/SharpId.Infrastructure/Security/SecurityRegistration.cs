@@ -16,4 +16,7 @@ public static class SecurityRegistration
 
         return services;
     }
+
+    public static IServiceCollection AddPasswordHashing(this IServiceCollection services) =>
+        services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 }
