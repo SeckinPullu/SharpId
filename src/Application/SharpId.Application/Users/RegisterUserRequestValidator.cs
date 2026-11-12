@@ -1,7 +1,6 @@
 using FluentValidation;
-using SharpId.Domain.Entities;
 
-namespace SharpId.Application.Accounts;
+namespace SharpId.Application.Users;
 
 internal sealed class RegisterUserRequestValidator : AbstractValidator<RegisterUserRequest>
 {
@@ -26,15 +25,4 @@ internal sealed class RegisterUserRequestValidator : AbstractValidator<RegisterU
         RuleFor(request => request.ConfirmPassword)
             .Equal(request => request.Password).WithMessage("Passwords do not match.");
     }
-}
-
-internal static class EmailRules
-{
-    public static IRuleBuilderOptions<T, string?> ValidEmail<T>(this IRuleBuilderInitial<T, string?> rule) =>
-        rule
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Enter an email address.")
-            .Must(email => email!.Trim().Length <= User.MaxEmailLength)
-            .WithMessage($"Email must be at most {User.MaxEmailLength} characters long.")
-            .EmailAddress().WithMessage("Enter a valid email address.");
 }

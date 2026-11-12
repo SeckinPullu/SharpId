@@ -10,7 +10,7 @@ namespace SharpId.Infrastructure.Security;
 internal sealed class Pbkdf2PasswordHasher : IPasswordHasher
 {
     private readonly PasswordHasher<Pbkdf2PasswordHasher> _hasher;
-    private readonly Lazy<string> _dummyHash;
+    private readonly string _dummyHash;
 
     public Pbkdf2PasswordHasher(IOptions<PasswordHashingOptions> options)
     {
@@ -19,7 +19,7 @@ internal sealed class Pbkdf2PasswordHasher : IPasswordHasher
             CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3,
             IterationCount = options.Value.Iterations,
         }));
-        _dummyHash = new Lazy<string>(() => Hash(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+        _dummyHash = Hash(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
     }
 
     public string Hash(string password)
@@ -42,5 +42,5 @@ internal sealed class Pbkdf2PasswordHasher : IPasswordHasher
         };
     }
 
-    public void SimulateVerification(string password) => Verify(_dummyHash.Value, password);
+    public void SimulateVerification(string password) => Verify(_dummyHash, password);
 }

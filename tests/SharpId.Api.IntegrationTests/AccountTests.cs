@@ -158,13 +158,21 @@ public abstract partial class AccountTests(DatabaseFixture database)
     }
 
     [Fact]
-    public async Task A_concurrent_duplicate_fails_as_a_unique_violation_and_leaves_no_plaintext_in_logs()
+    public async Task A_registration_that_loses_the_race_is_told_the_email_is_taken_and_leaves_no_plaintext_in_logs()
     {
-        var (factory, connectionString) = await StartAsync(logToDatabase: true);
+        var (factory, connectionString) = await StartAsync(logToDatabase: true, ForgetfulUserRepository.Replace, []);
         await using var _ = factory;
-        await SaveUserAsync(factory, "ada.lovelace@example.com");
+        using (var first = factory.CreateBrowser())
+        {
+            (await RegisterAsync(first, "ada.lovelace@example.com")).Dispose();
+        }
 
-        await Assert.ThrowsAsync<UniqueConstraintViolationException>(() => SaveUserAsync(factory, "Ada.Lovelace@Example.com"));
+        using var second = factory.CreateBrowser();
+        using var response = await RegisterAsync(second, "Ada.Lovelace@Example.com");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("This email is already registered.", await response.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+        Assert.Equal(1, await database.ScalarAsync<int>(connectionString, $"SELECT COUNT(*) FROM {database.Quote("Users")}"));
 
         var marker = Guid.NewGuid().ToString("N");
         factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SharpId.Tests").LogInformation("Marker {Marker}", marker);
@@ -331,9 +339,6 @@ public abstract partial class AccountTests(DatabaseFixture database)
 
     private Task<(SharpIdFactory Factory, string ConnectionString)> StartAsync(Action<IServiceCollection> configureServices) =>
         StartAsync(logToDatabase: false, configureServices, []);
-
-    private Task<(SharpIdFactory Factory, string ConnectionString)> StartAsync(bool logToDatabase) =>
-        StartAsync(logToDatabase, configureServices: null, []);
 
     private async Task<(SharpIdFactory Factory, string ConnectionString)> StartAsync(
         bool logToDatabase, Action<IServiceCollection>? configureServices, (string Key, string Value)[] settings)

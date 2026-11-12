@@ -1,4 +1,4 @@
-using SharpId.Application.Accounts;
+using SharpId.Application.Users;
 
 namespace SharpId.Application.UnitTests;
 

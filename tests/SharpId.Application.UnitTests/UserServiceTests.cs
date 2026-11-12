@@ -3,13 +3,13 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
-using SharpId.Application.Accounts;
+using SharpId.Application.Users;
 using SharpId.Application.Options;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;
 
-public sealed class AccountServiceTests
+public sealed class UserServiceTests
 {
     private const string Email = "ada@example.com";
     private const string Password = "Sharp-Id-2026";
@@ -20,7 +20,7 @@ public sealed class AccountServiceTests
     private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
     private readonly RegistrationOptions _registration = new();
 
-    public AccountServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
+    public UserServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -44,7 +44,7 @@ public sealed class AccountServiceTests
 
         var result = await CreateService().RegisterAsync(new RegisterUserRequest(Email, Password, Password), Cancellation);
 
-        Assert.Equal([AccountErrors.EmailTaken], result.Errors);
+        Assert.Equal([UserErrors.EmailTaken], result.Errors);
         Assert.Equal(nameof(RegisterUserRequest.Email), result.Errors[0].Field);
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
@@ -56,7 +56,7 @@ public sealed class AccountServiceTests
 
         var result = await CreateService().RegisterAsync(new RegisterUserRequest(Email, Password, Password), Cancellation);
 
-        Assert.Equal([AccountErrors.EmailTaken], result.Errors);
+        Assert.Equal([UserErrors.EmailTaken], result.Errors);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class AccountServiceTests
 
         var result = await CreateService().RegisterAsync(new RegisterUserRequest(Email, Password, Password), Cancellation);
 
-        Assert.Equal([AccountErrors.RegistrationDisabled], result.Errors);
+        Assert.Equal([UserErrors.RegistrationDisabled], result.Errors);
         await _users.DidNotReceiveWithAnyArgs().AddAsync(default!, Cancellation);
     }
 
@@ -144,7 +144,7 @@ public sealed class AccountServiceTests
     {
         var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
 
-        Assert.Equal([AccountErrors.InvalidCredentials], result.Errors);
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
         _hasher.Received(1).SimulateVerification(Password);
     }
 
@@ -155,7 +155,7 @@ public sealed class AccountServiceTests
 
         var result = await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
 
-        Assert.Equal([AccountErrors.InvalidCredentials], result.Errors);
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
     }
 
     [Theory]
@@ -168,7 +168,7 @@ public sealed class AccountServiceTests
 
         var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
 
-        Assert.Equal([AccountErrors.InvalidCredentials], result.Errors);
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
         _hasher.Received(1).Verify(StoredHash, Password);
         Assert.Equal(StoredHash, user.PasswordHash);
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
@@ -204,7 +204,7 @@ public sealed class AccountServiceTests
         return user;
     }
 
-    private AccountService CreateService() =>
+    private UserService CreateService() =>
         new(
             _users,
             _unitOfWork,
@@ -214,5 +214,5 @@ public sealed class AccountServiceTests
             new RegisterUserRequestValidator(),
             new SignInRequestValidator(),
             ApplicationRegistration.CreateMappingConfig(),
-            NullLogger<AccountService>.Instance);
+            NullLogger<UserService>.Instance);
 }

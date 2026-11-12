@@ -85,7 +85,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - `IPasswordHasher` backed by Microsoft's `PasswordHasher` (PBKDF2), at least 210,000 iterations, configurable. Hashes are upgraded on login.
 - `Registration__Enabled` defaults to on. When off, the register routes return 404 and users are created through the Admin API.
 - Passwords are 8 to 128 characters with an uppercase letter, a lowercase letter, a digit and a special character. Sign-in checks only the maximum length.
-- Registration checks the email first through `/account/validate-email`, then takes the password, and signs the user in when it succeeds.
+- The registration form takes email, password and confirmation. While the user types, `/account/validate-email` marks the email as available or not; submitting checks it again, and a successful registration signs the user in.
 - Inactive users cannot sign in and are told the same as an unknown email.
 - Phone numbers stay unverified in v1.
 

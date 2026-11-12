@@ -11,21 +11,26 @@
   const confirm = form.querySelector("input[name='ConfirmPassword']");
   const status = document.getElementById("email-status");
   const token = form.querySelector("input[name='__RequestVerificationToken']").value;
+  const states = {
+    unknown: { text: "", className: "", title: "" },
+    available: { text: "✓", className: "available", title: "Email is available" },
+    unavailable: { text: "✗", className: "unavailable", title: "Email is invalid or already registered" },
+  };
   let timer;
-  let latest = 0;
+  let sequence = 0;
 
-  const show = (available) => {
-    status.textContent = available === null ? "" : available ? "✓" : "✗";
-    status.className = available === null ? "" : available ? "available" : "unavailable";
-    status.title = available === null ? "" : available ? "Email is available" : "Email is invalid or already registered";
+  const show = (state) => {
+    status.textContent = states[state].text;
+    status.className = states[state].className;
+    status.title = states[state].title;
   };
 
   const check = async () => {
     const value = email.value.trim();
-    const request = ++latest;
+    const current = ++sequence;
 
     if (!value) {
-      show(null);
+      show("unknown");
       return;
     }
 
@@ -37,11 +42,11 @@
         body: JSON.stringify({ email: value }),
       });
 
-      if (request === latest && response.ok) {
-        show((await response.json()).available);
+      if (current === sequence && response.ok) {
+        show((await response.json()).available ? "available" : "unavailable");
       }
     } catch {
-      show(null);
+      show("unknown");
     }
   };
 

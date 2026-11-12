@@ -9,10 +9,6 @@ public class Result
 
     public IReadOnlyList<Error> Errors { get; }
 
-    public static Result Success() => new([]);
-
-    public static Result Failure(params IEnumerable<Error> errors) => new(RequireAny(errors));
-
     public static Result<T> Success<T>(T value) => new(value, []);
 
     public static Result<T> Failure<T>(params IEnumerable<Error> errors) => new(default, RequireAny(errors));

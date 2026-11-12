@@ -7,10 +7,10 @@ using SharpId.Application.Common;
 using SharpId.Application.Options;
 using SharpId.Domain.Entities;
 
-namespace SharpId.Application.Accounts;
+namespace SharpId.Application.Users;
 
 /// <summary>Registers users and checks their credentials.</summary>
-public sealed class AccountService(
+public sealed class UserService(
     IUserRepository users,
     IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
@@ -19,7 +19,7 @@ public sealed class AccountService(
     IValidator<RegisterUserRequest> registerValidator,
     IValidator<SignInRequest> signInValidator,
     TypeAdapterConfig mapping,
-    ILogger<AccountService> logger)
+    ILogger<UserService> logger)
 {
     public bool RegistrationEnabled => registration.Enabled;
 
@@ -38,7 +38,7 @@ public sealed class AccountService(
     {
         if (!RegistrationEnabled)
         {
-            return Result.Failure<UserDto>(AccountErrors.RegistrationDisabled);
+            return Result.Failure<UserDto>(UserErrors.RegistrationDisabled);
         }
 
         var validation = await registerValidator.ValidateAsync(request, cancellationToken);
@@ -50,7 +50,7 @@ public sealed class AccountService(
 
         if (await users.FindByEmailAsync(request.Email!, cancellationToken) is not null)
         {
-            return Result.Failure<UserDto>(AccountErrors.EmailTaken);
+            return Result.Failure<UserDto>(UserErrors.EmailTaken);
         }
 
         var user = User.Register(request.Email!, passwordHasher.Hash(request.Password!));
@@ -63,7 +63,7 @@ public sealed class AccountService(
         // Another request registered the same address between the check and the save.
         catch (UniqueConstraintViolationException)
         {
-            return Result.Failure<UserDto>(AccountErrors.EmailTaken);
+            return Result.Failure<UserDto>(UserErrors.EmailTaken);
         }
 
         logger.LogInformation("User {UserId} registered", user.Id);
@@ -88,7 +88,7 @@ public sealed class AccountService(
             passwordHasher.SimulateVerification(request.Password!);
             logger.LogInformation("Sign-in failed for an unknown email");
 
-            return Result.Failure<UserDto>(AccountErrors.InvalidCredentials);
+            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
         }
 
         var verification = passwordHasher.Verify(user.PasswordHash, request.Password!);
@@ -97,14 +97,14 @@ public sealed class AccountService(
         {
             logger.LogInformation("Sign-in failed for user {UserId} with a wrong password", user.Id);
 
-            return Result.Failure<UserDto>(AccountErrors.InvalidCredentials);
+            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
         }
 
         if (!user.IsActive)
         {
             logger.LogInformation("Sign-in rejected for inactive user {UserId}", user.Id);
 
-            return Result.Failure<UserDto>(AccountErrors.InvalidCredentials);
+            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
         }
 
         if (verification == PasswordVerification.SuccessRehashNeeded)

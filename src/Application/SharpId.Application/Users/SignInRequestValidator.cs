@@ -1,6 +1,6 @@
 using FluentValidation;
 
-namespace SharpId.Application.Accounts;
+namespace SharpId.Application.Users;
 
 internal sealed class SignInRequestValidator : AbstractValidator<SignInRequest>
 {
@@ -11,6 +11,6 @@ internal sealed class SignInRequestValidator : AbstractValidator<SignInRequest>
         RuleFor(request => request.Password)
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Enter a password.")
-            .MaximumLength(PasswordPolicy.MaxLength).WithMessage(AccountErrors.InvalidCredentials.Message);
+            .MaximumLength(PasswordPolicy.MaxLength).WithMessage(UserErrors.InvalidCredentials.Message);
     }
 }

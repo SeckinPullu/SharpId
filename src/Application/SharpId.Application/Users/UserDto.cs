@@ -1,4 +1,4 @@
-namespace SharpId.Application.Accounts;
+namespace SharpId.Application.Users;
 
 public sealed record UserDto
 {

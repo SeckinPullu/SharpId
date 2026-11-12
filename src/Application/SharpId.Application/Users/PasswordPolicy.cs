@@ -1,4 +1,4 @@
-namespace SharpId.Application.Accounts;
+namespace SharpId.Application.Users;
 
 /// <summary>Rules a new password must meet; sign-in checks only the maximum length.</summary>
 public static class PasswordPolicy

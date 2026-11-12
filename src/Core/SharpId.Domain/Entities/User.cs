@@ -1,13 +1,8 @@
-using System.Text;
-
 namespace SharpId.Domain.Entities;
 
 /// <summary>A person who signs in through SharpId.</summary>
 public sealed class User : ITimestamped
 {
-    public const int MaxEmailLength = 254;
-    public const int MaxNameLength = 100;
-
     private User()
     {
     }
@@ -46,7 +41,7 @@ public sealed class User : ITimestamped
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
 
         var trimmed = email.Trim();
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, MaxEmailLength, nameof(email));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, EmailAddress.MaxLength, nameof(email));
 
         if (!trimmed.Contains('@', StringComparison.Ordinal))
         {
@@ -54,15 +49,6 @@ public sealed class User : ITimestamped
         }
 
         return new User(trimmed, passwordHash);
-    }
-
-    /// <summary>The form two email addresses share when they belong to the same user; changing it breaks every lookup.</summary>
-    public static string NormalizeEmail(string email)
-    {
-        ArgumentNullException.ThrowIfNull(email);
-
-        // Invariant casing leaves 'İ' alone, but Turkish keyboards produce it when they capitalize 'i'.
-        return email.Trim().Normalize(NormalizationForm.FormC).ToLowerInvariant().Replace('İ', 'i');
     }
 
     public void ChangePasswordHash(string passwordHash)

@@ -14,11 +14,8 @@ internal sealed class UserRepository(SharpIdDbContext dbContext, IBlindIndexer i
     {
         ArgumentNullException.ThrowIfNull(email);
 
-        var source = DbContext.Model.FindEntityType(typeof(User))!.FindProperty(nameof(User.Email))!;
-        var indexName = BlindIndexExtensions.IndexPropertyName(source);
-        var index = BlindIndexExtensions.Compute(indexer, source, email);
-
-        return await DbContext.Set<User>()
-            .SingleOrDefaultAsync(user => EF.Property<string>(user, indexName) == index, cancellationToken);
+        return await DbContext.Set<User>().SingleOrDefaultAsync(
+            BlindIndexExtensions.BlindIndexEquals<User>(DbContext.Model, indexer, nameof(User.Email), email),
+            cancellationToken);
     }
 }

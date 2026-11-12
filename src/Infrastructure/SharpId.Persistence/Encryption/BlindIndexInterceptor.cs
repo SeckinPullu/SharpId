@@ -1,34 +1,16 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using SharpId.Application.Abstractions.Security;
+using SharpId.Persistence.Context;
 
 namespace SharpId.Persistence.Encryption;
 
 /// <summary>Recomputes blind indexes of added and changed values, so no caller can forget one.</summary>
-internal sealed class BlindIndexInterceptor(IBlindIndexer indexer) : SaveChangesInterceptor
+internal sealed class BlindIndexInterceptor(IBlindIndexer indexer) : BeforeSaveInterceptor
 {
-    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+    protected override void BeforeSave(DbContext context) => RecomputeBlindIndexes(context);
+
+    private void RecomputeBlindIndexes(DbContext context)
     {
-        Update(eventData.Context);
-
-        return result;
-    }
-
-    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-    {
-        Update(eventData.Context);
-
-        return ValueTask.FromResult(result);
-    }
-
-    private void Update(DbContext? context)
-    {
-        if (context is null)
-        {
-            return;
-        }
-
         foreach (var entry in context.ChangeTracker.Entries().Where(entry => entry.State is EntityState.Added or EntityState.Modified))
         {
             foreach (var source in entry.Metadata.GetProperties().Where(BlindIndexExtensions.HasBlindIndex))

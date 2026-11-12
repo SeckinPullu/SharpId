@@ -4,30 +4,29 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using SharpId.Api.Filters;
 using SharpId.Api.Models;
-using SharpId.Application.Accounts;
+using SharpId.Application.Users;
 using SharpId.Application.Common;
 
 namespace SharpId.Api.Controllers;
 
 [Route("account")]
-public sealed class AccountController(AccountService accounts, ILogger<AccountController> logger) : Controller
+public sealed class AccountController(UserService users, ILogger<AccountController> logger) : Controller
 {
     private const string SubjectClaim = "sub";
-    private const string RoleClaim = "role";
 
     [HttpGet("login")]
     public IActionResult Login(string? returnUrl) =>
-        View(new LoginViewModel { ReturnUrl = returnUrl, RegistrationEnabled = accounts.RegistrationEnabled });
+        View(new LoginViewModel { ReturnUrl = returnUrl, RegistrationEnabled = users.RegistrationEnabled });
 
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginViewModel model, CancellationToken cancellationToken)
     {
-        var result = await accounts.SignInAsync(new SignInRequest(model.Email, model.Password), cancellationToken);
+        var result = await users.SignInAsync(new SignInRequest(model.Email, model.Password), cancellationToken);
 
         if (!result.IsSuccess)
         {
             AddErrors(result.Errors);
-            model.RegistrationEnabled = accounts.RegistrationEnabled;
+            model.RegistrationEnabled = users.RegistrationEnabled;
 
             return View(model);
         }
@@ -45,7 +44,7 @@ public sealed class AccountController(AccountService accounts, ILogger<AccountCo
     [RequireRegistration]
     public async Task<IActionResult> Register(RegisterViewModel model, CancellationToken cancellationToken)
     {
-        var result = await accounts.RegisterAsync(
+        var result = await users.RegisterAsync(
             new RegisterUserRequest(model.Email, model.Password, model.ConfirmPassword), cancellationToken);
 
         if (!result.IsSuccess)
@@ -65,7 +64,7 @@ public sealed class AccountController(AccountService accounts, ILogger<AccountCo
     [Consumes("application/json")]
     public async Task<IActionResult> ValidateEmail([FromBody] EmailAvailabilityRequest? request, CancellationToken cancellationToken)
     {
-        var available = await accounts.IsEmailAvailableAsync(request ?? new EmailAvailabilityRequest(null), cancellationToken);
+        var available = await users.IsEmailAvailableAsync(request ?? new EmailAvailabilityRequest(null), cancellationToken);
 
         return Ok(new EmailAvailabilityResponse(available));
     }
@@ -90,7 +89,7 @@ public sealed class AccountController(AccountService accounts, ILogger<AccountCo
             [new Claim(SubjectClaim, user.Id.ToString())],
             CookieAuthenticationDefaults.AuthenticationScheme,
             SubjectClaim,
-            RoleClaim);
+            ClaimsIdentity.DefaultRoleClaimType);
 
         return HttpContext.SignInAsync(
             CookieAuthenticationDefaults.AuthenticationScheme,

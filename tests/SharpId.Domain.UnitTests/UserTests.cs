@@ -35,13 +35,13 @@ public sealed class UserTests
     [Fact]
     public void Register_rejects_an_email_longer_than_the_limit() =>
         Assert.ThrowsAny<ArgumentException>(
-            () => User.Register(new string('a', User.MaxEmailLength - 11) + "@example.com", "hash"));
+            () => User.Register(new string('a', EmailAddress.MaxLength - 11) + "@example.com", "hash"));
 
     [Fact]
     public void Register_accepts_an_email_at_the_limit_after_trimming() =>
         Assert.Equal(
-            User.MaxEmailLength,
-            User.Register(" " + new string('a', User.MaxEmailLength - 12) + "@example.com ", "hash").Email.Length);
+            EmailAddress.MaxLength,
+            User.Register(" " + new string('a', EmailAddress.MaxLength - 12) + "@example.com ", "hash").Email.Length);
 
     [Fact]
     public void ChangePasswordHash_replaces_the_hash()
@@ -67,31 +67,5 @@ public sealed class UserTests
 
         user.Activate();
         Assert.True(user.IsActive);
-    }
-
-    [Theory]
-    [InlineData(" Ada@Example.COM ", "ada@example.com")]
-    [InlineData("İREM@example.com", "irem@example.com")]
-    [InlineData("IŞIK@example.com", "işik@example.com")]
-    [InlineData("ılık@example.com", "ılık@example.com")]
-    [InlineData("Café@example.com", "café@example.com")]
-    public void NormalizeEmail_trims_composes_and_lowercases_without_culture(string email, string expected) =>
-        Assert.Equal(expected, User.NormalizeEmail(email));
-
-    [Fact]
-    public void NormalizeEmail_ignores_the_current_culture()
-    {
-        var original = Thread.CurrentThread.CurrentCulture;
-
-        try
-        {
-            Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
-
-            Assert.Equal("info@example.com", User.NormalizeEmail("INFO@example.com"));
-        }
-        finally
-        {
-            Thread.CurrentThread.CurrentCulture = original;
-        }
     }
 }

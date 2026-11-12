@@ -1,7 +1,7 @@
 using FluentValidation;
 using Mapster;
 using Microsoft.Extensions.DependencyInjection;
-using SharpId.Application.Accounts;
+using SharpId.Application.Users;
 
 namespace SharpId.Application;
 
@@ -13,7 +13,7 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<EmailAvailabilityRequest>, EmailAvailabilityRequestValidator>();
         services.AddSingleton<IValidator<RegisterUserRequest>, RegisterUserRequestValidator>();
         services.AddSingleton<IValidator<SignInRequest>, SignInRequestValidator>();
-        services.AddScoped<AccountService>();
+        services.AddScoped<UserService>();
 
         return services;
     }

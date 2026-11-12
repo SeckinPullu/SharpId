@@ -1,8 +1,9 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SharpId.Application.Abstractions.Security;
-using SharpId.Domain.Entities;
+using SharpId.Domain;
 
 namespace SharpId.Persistence.Encryption;
 
@@ -37,6 +38,18 @@ public static class BlindIndexExtensions
         return entity.HasIndex(indexName);
     }
 
+    /// <summary>A filter matching the entity whose blind indexed property equals the value.</summary>
+    internal static Expression<Func<TEntity, bool>> BlindIndexEquals<TEntity>(
+        IModel model, IBlindIndexer indexer, string sourceProperty, string value)
+        where TEntity : class
+    {
+        var source = model.FindEntityType(typeof(TEntity))!.FindProperty(sourceProperty)!;
+        var indexName = IndexPropertyName(source);
+        var index = Compute(indexer, source, value);
+
+        return entity => EF.Property<string>(entity, indexName) == index;
+    }
+
     internal static bool HasBlindIndex(IReadOnlyProperty property) => property.FindAnnotation(ContextAnnotation) is not null;
 
     internal static string IndexPropertyName(IReadOnlyProperty source) => source.Name + IndexSuffix;
@@ -51,8 +64,7 @@ public static class BlindIndexExtensions
 
     private static string Normalize(string value, BlindIndexNormalization normalization) => normalization switch
     {
-        BlindIndexNormalization.Exact => value,
-        BlindIndexNormalization.Email => User.NormalizeEmail(value),
+        BlindIndexNormalization.Email => EmailAddress.Normalize(value),
         _ => throw new InvalidOperationException($"Unknown blind index normalization '{normalization}'."),
     };
 }

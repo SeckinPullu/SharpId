@@ -18,5 +18,7 @@ public static class SecurityRegistration
     }
 
     public static IServiceCollection AddPasswordHashing(this IServiceCollection services) =>
-        services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        services
+            .AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>()
+            .AddHostedService<PasswordHasherWarmup>();
 }

@@ -1,5 +1,5 @@
 using Mapster;
-using SharpId.Application.Accounts;
+using SharpId.Application.Users;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;

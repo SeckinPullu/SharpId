@@ -1,7 +1,7 @@
 using Mapster;
 using SharpId.Domain.Entities;
 
-namespace SharpId.Application.Accounts;
+namespace SharpId.Application.Users;
 
 internal sealed class UserMappingRegister : IRegister
 {

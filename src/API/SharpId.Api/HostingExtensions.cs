@@ -91,6 +91,7 @@ internal static class HostingExtensions
     private static void ApplyCookiePolicy(CookieBuilder cookie, string name, ServerOptions server)
     {
         cookie.Name = server.RequireHttps ? "__Host-" + name : name;
+        cookie.Path = "/";
         cookie.SecurePolicy = server.RequireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     }
 
