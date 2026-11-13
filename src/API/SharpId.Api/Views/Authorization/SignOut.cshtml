@@ -1,0 +1,9 @@
+@model SignOutViewModel
+@{
+    ViewData["Title"] = "Sign out";
+}
+<h1>Sign out of @Branding.Name?</h1>
+<form method="post" action="~/connect/endsession" asp-antiforgery="true">
+    <partial name="_RequestParameters" model="Model.Parameters" />
+    <button type="submit" name="submit.signout" value="yes">Sign out</button>
+</form>

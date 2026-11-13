@@ -29,5 +29,11 @@ public sealed class ServerOptions : IValidatableObject
         {
             yield return new ValidationResult("Issuer must not have a query or fragment.", [nameof(Issuer)]);
         }
+
+        // Endpoints are served from the root, so a path would publish discovery URLs nothing answers.
+        if (issuer.AbsolutePath != "/")
+        {
+            yield return new ValidationResult("Issuer must be a root URL without a path.", [nameof(Issuer)]);
+        }
     }
 }

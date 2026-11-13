@@ -12,6 +12,7 @@ internal static class SharpIdRules
     private const string Domain = "SharpId.Domain";
     private const string EntityFramework = "Microsoft.EntityFrameworkCore";
     private const string DbContextBaseType = "Microsoft.EntityFrameworkCore.DbContext";
+    private const string OpenIddict = "OpenIddict";
     private const string OpenIddictEfStores = "OpenIddict.EntityFrameworkCore";
     private const string RepositoryContracts = "SharpId.Application.Abstractions.Persistence";
     private const string ContextNamespace = "SharpId.Persistence.Context";
@@ -63,6 +64,9 @@ internal static class SharpIdRules
 
     public static IReadOnlyList<string> OpenIddictEfStoreUsers(Assembly layer) =>
         ArchitectureRule.FindDependents(layer, OpenIddictEfStores);
+
+    public static IReadOnlyList<string> OpenIddictUsers(Assembly layer) =>
+        ArchitectureRule.FindDependents(layer, OpenIddict);
 
     public static IReadOnlyList<string> FieldEncryptorUsers(Assembly layer) =>
         ArchitectureRule.FindDependentsOutsideNamespaces(layer, [SecurityAbstractions], FieldEncryptorType);

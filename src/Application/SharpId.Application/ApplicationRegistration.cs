@@ -1,6 +1,8 @@
 using FluentValidation;
 using Mapster;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using SharpId.Application.Authorization;
 using SharpId.Application.Users;
 
 namespace SharpId.Application;
@@ -14,6 +16,8 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<RegisterUserRequest>, RegisterUserRequestValidator>();
         services.AddSingleton<IValidator<SignInRequest>, SignInRequestValidator>();
         services.AddScoped<UserService>();
+        services.AddScoped<AuthorizationService>();
+        services.TryAddSingleton(TimeProvider.System);
 
         return services;
     }

@@ -81,6 +81,10 @@ public sealed class LayeringTests
         Assert.Empty(LayersAbovePersistence.SelectMany(SharpIdRules.OpenIddictEfStoreUsers));
 
     [Fact]
+    public void Domain_and_application_never_depend_on_openiddict() =>
+        Assert.Empty(new[] { DomainAssembly, ApplicationAssembly }.SelectMany(SharpIdRules.OpenIddictUsers));
+
+    [Fact]
     public void Only_persistence_and_infrastructure_encrypt_fields() =>
         Assert.Empty(new[] { ApplicationAssembly, ApiAssembly, DomainAssembly }.SelectMany(SharpIdRules.FieldEncryptorUsers));
 

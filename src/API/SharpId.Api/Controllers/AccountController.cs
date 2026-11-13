@@ -1,7 +1,5 @@
-using System.Security.Claims;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
+using SharpId.Api.Authentication;
 using SharpId.Api.Filters;
 using SharpId.Api.Models;
 using SharpId.Application.Users;
@@ -10,10 +8,8 @@ using SharpId.Application.Common;
 namespace SharpId.Api.Controllers;
 
 [Route("account")]
-public sealed class AccountController(UserService users, ILogger<AccountController> logger) : Controller
+public sealed class AccountController(UserService users, TimeProvider timeProvider, ILogger<AccountController> logger) : Controller
 {
-    private const string SubjectClaim = "sub";
-
     [HttpGet("login")]
     public IActionResult Login(string? returnUrl) =>
         View(new LoginViewModel { ReturnUrl = returnUrl, RegistrationEnabled = users.RegistrationEnabled });
@@ -72,30 +68,12 @@ public sealed class AccountController(UserService users, ILogger<AccountControll
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        var userId = User.FindFirstValue(SubjectClaim);
-        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-
-        if (userId is not null)
-        {
-            logger.LogInformation("User {UserId} signed out", userId);
-        }
+        await SessionCookie.SignOutAsync(HttpContext, logger);
 
         return RedirectToAction(nameof(Login));
     }
 
-    private Task SignInAsync(UserDto user)
-    {
-        var identity = new ClaimsIdentity(
-            [new Claim(SubjectClaim, user.Id.ToString())],
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            SubjectClaim,
-            ClaimsIdentity.DefaultRoleClaimType);
-
-        return HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(identity),
-            new AuthenticationProperties { IsPersistent = false });
-    }
+    private Task SignInAsync(UserDto user) => SessionCookie.SignInAsync(HttpContext, user.Id, timeProvider.GetUtcNow());
 
     private string SafeReturnUrl(string? returnUrl) => Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
 

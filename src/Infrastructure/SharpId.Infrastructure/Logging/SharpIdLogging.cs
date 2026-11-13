@@ -43,5 +43,18 @@ public static class SharpIdLogging
         logger.MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("System", LogEventLevel.Warning)
+
+            // OpenIddict logs whole requests and responses, codes and tokens included, below Warning.
+            .MinimumLevel.Override("OpenIddict", LogEventLevel.Warning)
+            .Filter.ByExcluding(IsUnencryptedKeyWarning)
             .ReadFrom.Configuration(configuration);
+
+    // Data Protection warns that its keys are stored unencrypted, but the database column holding them is encrypted.
+    private static bool IsUnencryptedKeyWarning(LogEvent logEvent) =>
+        logEvent.Properties.TryGetValue("EventId", out var eventId)
+        && eventId is StructureValue structure
+        && structure.Properties.Any(property =>
+            property is { Name: "Name", Value: ScalarValue { Value: UnencryptedKeyWarning } });
+
+    private const string UnencryptedKeyWarning = "NoXMLEncryptorConfiguredKeyMayBePersistedToStorageInUnencryptedForm";
 }

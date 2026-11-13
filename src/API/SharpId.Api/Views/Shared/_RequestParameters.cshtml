@@ -1,0 +1,5 @@
+@model IReadOnlyList<KeyValuePair<string, string?>>
+@foreach (var parameter in Model)
+{
+    <input type="hidden" name="@parameter.Key" value="@parameter.Value" />
+}
