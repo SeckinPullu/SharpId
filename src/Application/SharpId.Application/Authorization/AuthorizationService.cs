@@ -17,21 +17,20 @@ public sealed class AuthorizationService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var user = await FindActiveUserAsync(request.Session, cancellationToken);
-        var endSession = request.Session is not null && user is null;
-
-        if (user is null || request.PromptLogin || IsTooOld(request.Session!, request.MaxAge))
-        {
-            return request.PromptNone
-                ? new AuthorizationRejected(AuthorizationErrors.LoginRequired, "The user has to sign in.") { EndSession = endSession }
-                : new SignInRequired { EndSession = endSession };
-        }
-
-        var client = await clients.FindAsync(request.ClientId, cancellationToken);
+        var (client, user) = await FindClientAndUserAsync(request, cancellationToken);
 
         if (client is null)
         {
             return UnsupportedClient(request.ClientId);
+        }
+
+        var endSession = request.Session is not null && user is null;
+
+        if (user is null || request.Prompts.Login || IsTooOld(request.Session!, request.MaxAge))
+        {
+            return request.Prompts.None
+                ? new AuthorizationRejected(AuthorizationErrors.LoginRequired, "The user has to sign in.") { EndSession = endSession }
+                : new SignInRequired { EndSession = endSession };
         }
 
         if (client.ConsentType == ConsentType.Implicit)
@@ -39,7 +38,7 @@ public sealed class AuthorizationService(
             return Approve(user, client, request, consentId: null);
         }
 
-        var consentId = request.PromptConsent
+        var consentId = request.Prompts.Consent
             ? null
             : await consents.FindAsync(user.Id, client.ClientId, request.Scopes, cancellationToken);
 
@@ -48,7 +47,7 @@ public sealed class AuthorizationService(
             return Approve(user, client, request, consentId);
         }
 
-        return request.PromptNone
+        return request.Prompts.None
             ? new AuthorizationRejected(AuthorizationErrors.ConsentRequired, "The user has to approve the requested scopes.")
             : new ConsentRequired(client.DisplayName, [.. request.Scopes.Select(StandardScopes.Describe)]);
     }
@@ -58,18 +57,16 @@ public sealed class AuthorizationService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var user = await FindActiveUserAsync(request.Session, cancellationToken);
-
-        if (user is null)
-        {
-            return new SignInRequired { EndSession = request.Session is not null };
-        }
-
-        var client = await clients.FindAsync(request.ClientId, cancellationToken);
+        var (client, user) = await FindClientAndUserAsync(request, cancellationToken);
 
         if (client is null)
         {
             return UnsupportedClient(request.ClientId);
+        }
+
+        if (user is null)
+        {
+            return new SignInRequired { EndSession = request.Session is not null };
         }
 
         var consentId = await consents.GrantAsync(user.Id, client.ClientId, request.Scopes, cancellationToken);
@@ -91,12 +88,8 @@ public sealed class AuthorizationService(
             return null;
         }
 
-        return [new UserClaim(UserClaims.Subject, user.Id.ToString()), .. UserClaims.For(user, scopes)];
+        return [new UserClaim(UserClaims.Subject, SubjectIdentifier.For(user.Id)), .. UserClaims.For(user, scopes)];
     }
-
-    /// <summary>True when the id_token_hint names the signed-in user, so signing out needs no confirmation.</summary>
-    public static bool CanSignOutSilently(Guid? sessionUserId, string? hintSubject) =>
-        sessionUserId is { } userId && Guid.TryParse(hintSubject, out var hinted) && hinted == userId;
 
     private AuthorizationApproved Approve(User user, ClientInfo client, AuthorizationRequest request, string? consentId)
     {
@@ -118,8 +111,16 @@ public sealed class AuthorizationService(
     }
 
     private bool IsTooOld(UserSession session, TimeSpan? maxAge) =>
-        maxAge is { } limit
-        && (session.AuthenticatedAt is not { } authenticatedAt || timeProvider.GetUtcNow() - authenticatedAt > limit);
+        maxAge is { } limit && session.IsOlderThan(limit, timeProvider.GetUtcNow());
+
+    // The client comes first, so a client that cannot use this endpoint never sends the user to sign in.
+    private async Task<(ClientInfo? Client, User? User)> FindClientAndUserAsync(
+        AuthorizationRequest request, CancellationToken cancellationToken)
+    {
+        var client = await clients.FindAsync(request.ClientId, cancellationToken);
+
+        return client is null ? (null, null) : (client, await FindActiveUserAsync(request.Session, cancellationToken));
+    }
 
     private async Task<User?> FindActiveUserAsync(UserSession? session, CancellationToken cancellationToken) =>
         session is null ? null : await users.FindByIdAsync(session.UserId, cancellationToken) is { IsActive: true } user ? user : null;

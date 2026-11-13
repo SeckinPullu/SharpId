@@ -12,8 +12,6 @@ internal sealed class ServerKeyLoader(
     ServerKeyRing ring,
     ILogger<ServerKeyLoader> logger) : IHostedService, IDisposable
 {
-    private const int FirstGeneration = 1;
-
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
     private readonly CancellationTokenSource _stopping = new();
@@ -105,7 +103,7 @@ internal sealed class ServerKeyLoader(
 
         foreach (var purpose in Enum.GetValues<ServerKeyPurpose>().Where(purpose => existing.All(key => key.Purpose != purpose)))
         {
-            await repository.AddAsync(ServerKeyMaterial.Generate(purpose, FirstGeneration), cancellationToken);
+            await repository.AddAsync(ServerKeyMaterial.Generate(purpose), cancellationToken);
         }
 
         try

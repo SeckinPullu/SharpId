@@ -2,7 +2,7 @@
 @{
     ViewData["Title"] = "Sign in";
 }
-<h1>Sign in to @Branding.DisplayName</h1>
+<h1>Sign in to @Branding.Name</h1>
 <form method="post" asp-action="Login">
     <div asp-validation-summary="All" class="errors"></div>
     <input type="hidden" asp-for="ReturnUrl" />

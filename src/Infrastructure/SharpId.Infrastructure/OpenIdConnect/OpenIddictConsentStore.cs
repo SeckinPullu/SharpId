@@ -1,5 +1,6 @@
 using OpenIddict.Abstractions;
 using SharpId.Application.Abstractions.Authorization;
+using SharpId.Application.Authorization;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace SharpId.Infrastructure.OpenIdConnect;
@@ -16,7 +17,7 @@ internal sealed class OpenIddictConsentStore(
         var applicationId = await ApplicationIdAsync(clientId, cancellationToken);
 
         await foreach (var authorization in authorizations.FindAsync(
-            subject: Subject(userId),
+            subject: SubjectIdentifier.For(userId),
             client: applicationId,
             status: Statuses.Valid,
             type: AuthorizationTypes.Permanent,
@@ -37,7 +38,7 @@ internal sealed class OpenIddictConsentStore(
             ApplicationId = await ApplicationIdAsync(clientId, cancellationToken),
             CreationDate = timeProvider.GetUtcNow(),
             Status = Statuses.Valid,
-            Subject = Subject(userId),
+            Subject = SubjectIdentifier.For(userId),
             Type = AuthorizationTypes.Permanent,
         };
         descriptor.Scopes.UnionWith(scopes);
@@ -46,8 +47,6 @@ internal sealed class OpenIddictConsentStore(
 
         return (await authorizations.GetIdAsync(authorization, cancellationToken))!;
     }
-
-    private static string Subject(Guid userId) => userId.ToString();
 
     private async Task<string> ApplicationIdAsync(string clientId, CancellationToken cancellationToken)
     {

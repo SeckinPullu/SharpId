@@ -10,8 +10,9 @@ namespace SharpId.Api.Authentication;
 internal static class SessionCookie
 {
     public const string Scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    public const string LoginPath = "/account/login";
 
-    private const string SubjectClaim = "sub";
+    private const string SubjectClaim = UserClaims.Subject;
 
     // Kept outside the claims because sliding expiration renews IssuedUtc on every refresh.
     private const string AuthenticatedAtItem = "sharpid.authenticated_at";
@@ -19,23 +20,33 @@ internal static class SessionCookie
     public static Task SignInAsync(HttpContext context, Guid userId, DateTimeOffset now)
     {
         var identity = new ClaimsIdentity(
-            [new Claim(SubjectClaim, userId.ToString())], Scheme, SubjectClaim, ClaimsIdentity.DefaultRoleClaimType);
+            [new Claim(SubjectClaim, SubjectIdentifier.For(userId))], Scheme, SubjectClaim, ClaimsIdentity.DefaultRoleClaimType);
         var properties = new AuthenticationProperties { IsPersistent = false };
         properties.Items[AuthenticatedAtItem] = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
 
         return context.SignInAsync(Scheme, new ClaimsPrincipal(identity), properties);
     }
 
-    public static Task SignOutAsync(HttpContext context) => context.SignOutAsync(Scheme);
+    /// <summary>Ends the session and logs which user it belonged to.</summary>
+    public static async Task SignOutAsync(HttpContext context, ILogger logger)
+    {
+        var userId = UserId(context.User);
+        await context.SignOutAsync(Scheme);
 
-    public static string? UserId(ClaimsPrincipal principal) => principal.FindFirstValue(SubjectClaim);
+        if (userId is not null)
+        {
+            logger.LogInformation("User {UserId} signed out", userId);
+        }
+    }
+
+    public static Guid? UserId(ClaimsPrincipal principal) => SubjectIdentifier.Parse(principal.FindFirstValue(SubjectClaim));
 
     /// <summary>The session behind the cookie, or null when there is none.</summary>
     public static async Task<UserSession?> ReadAsync(HttpContext context)
     {
         var result = await context.AuthenticateAsync(Scheme);
 
-        if (!result.Succeeded || !Guid.TryParse(UserId(result.Principal), out var userId))
+        if (!result.Succeeded || UserId(result.Principal) is not { } userId)
         {
             return null;
         }

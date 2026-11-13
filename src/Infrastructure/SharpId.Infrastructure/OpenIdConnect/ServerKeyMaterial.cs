@@ -13,11 +13,14 @@ internal static class ServerKeyMaterial
     private const int RsaKeySize = 2048;
     private const int AesKeyBytes = 32;
 
-    public static ServerKey Generate(ServerKeyPurpose purpose, int generation) => purpose switch
+    public const int FirstGeneration = 1;
+
+    /// <summary>Creates the first generation key for a purpose.</summary>
+    public static ServerKey Generate(ServerKeyPurpose purpose) => purpose switch
     {
-        ServerKeyPurpose.Signing => ServerKey.Create(purpose, generation, SigningAlgorithm, GenerateRsa()),
+        ServerKeyPurpose.Signing => ServerKey.Create(purpose, FirstGeneration, SigningAlgorithm, GenerateRsa()),
         ServerKeyPurpose.Encryption => ServerKey.Create(
-            purpose, generation, EncryptionAlgorithm, Convert.ToBase64String(RandomNumberGenerator.GetBytes(AesKeyBytes))),
+            purpose, FirstGeneration, EncryptionAlgorithm, Convert.ToBase64String(RandomNumberGenerator.GetBytes(AesKeyBytes))),
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Unknown key purpose."),
     };
 

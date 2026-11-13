@@ -62,7 +62,8 @@ public sealed class ServerKeyLoaderTests
     public async Task The_newest_generation_of_each_purpose_is_used()
     {
         var keys = Keys();
-        var newer = ServerKeyMaterial.Generate(ServerKeyPurpose.Signing, 2);
+        var newer = ServerKey.Create(
+            ServerKeyPurpose.Signing, 2, ServerKeyMaterial.SigningAlgorithm, ServerKeyMaterial.Generate(ServerKeyPurpose.Signing).Material);
         _repository.ListAsync(Arg.Any<CancellationToken>()).Returns([.. keys, newer]);
 
         using var loader = CreateLoader();
@@ -97,7 +98,7 @@ public sealed class ServerKeyLoaderTests
     }
 
     private static List<ServerKey> Keys() =>
-        [ServerKeyMaterial.Generate(ServerKeyPurpose.Signing, 1), ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption, 1)];
+        [ServerKeyMaterial.Generate(ServerKeyPurpose.Signing), ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption)];
 
     private ServerKeyLoader CreateLoader()
     {

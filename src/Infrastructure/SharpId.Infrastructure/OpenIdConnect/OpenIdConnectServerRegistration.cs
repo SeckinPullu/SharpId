@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenIddict.Server;
@@ -18,7 +19,8 @@ public static class OpenIdConnectServerRegistration
     public const string JwksPath = ".well-known/jwks";
 
     /// <summary>Registers the OpenIddict server; <paramref name="useStores"/> plugs in the database stores.</summary>
-    public static IServiceCollection AddOpenIdConnectServer(this IServiceCollection services, Action<OpenIddictCoreBuilder> useStores)
+    public static IServiceCollection AddOpenIdConnectServer(
+        this IServiceCollection services, Action<OpenIddictCoreBuilder> useStores, PathString loginPath)
     {
         ArgumentNullException.ThrowIfNull(useStores);
 
@@ -42,6 +44,7 @@ public static class OpenIdConnectServerRegistration
                 // Resource servers validate access tokens with JWKS alone.
                 server.DisableAccessTokenEncryption();
                 server.AddEventHandler(UseIssuerForDiscovery.Descriptor);
+                server.AddEventHandler(SendEndSessionErrorsToLogin.Descriptor);
 
                 server.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
@@ -49,6 +52,7 @@ public static class OpenIdConnectServerRegistration
                     .EnableEndSessionEndpointPassthrough();
             });
 
+        services.AddSingleton(new SendEndSessionErrorsToLogin(loginPath));
         services.AddSingleton<ServerKeyRing>();
         services.AddHostedService<ServerKeyLoader>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, ServerOptionsSetup>();
@@ -75,6 +79,7 @@ public static class OpenIdConnectServerRegistration
             options.AccessTokenLifetime = tokens.Value.AccessTokenLifetime;
             options.IdentityTokenLifetime = tokens.Value.AccessTokenLifetime;
             options.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain);
+            options.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt);
             options.SigningCredentials.Add(ring.SigningCredentials);
             options.EncryptionCredentials.Add(ring.EncryptingCredentials);
         }

@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SharpId.Application.Abstractions.Persistence;
 using SharpId.Domain.Entities;
 using SharpId.Persistence.Context;
 
@@ -32,6 +33,8 @@ internal sealed class DataProtectionKeyRepository(IServiceScopeFactory scopeFact
         var dbContext = scope.ServiceProvider.GetRequiredService<SharpIdDbContext>();
 
         dbContext.Add(DataProtectionKey.Create(friendlyName, element.ToString(SaveOptions.DisableFormatting)));
-        dbContext.SaveChanges();
+
+        // IXmlRepository is synchronous, and Data Protection calls it rarely, outside any request.
+        scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync().GetAwaiter().GetResult();
     }
 }

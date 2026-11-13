@@ -9,7 +9,7 @@ public sealed class ServerKeyMaterialTests
     [Fact]
     public void A_signing_key_is_an_rs256_rsa_2048_key_named_after_its_row()
     {
-        var key = ServerKeyMaterial.Generate(ServerKeyPurpose.Signing, 1);
+        var key = ServerKeyMaterial.Generate(ServerKeyPurpose.Signing);
 
         var credentials = ServerKeyMaterial.ToSigningCredentials(key);
 
@@ -24,7 +24,7 @@ public sealed class ServerKeyMaterialTests
     [Fact]
     public void An_encryption_key_is_a_256_bit_aes_key_wrap_key_named_after_its_row()
     {
-        var key = ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption, 1);
+        var key = ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption);
 
         var credentials = ServerKeyMaterial.ToEncryptingCredentials(key);
 
@@ -38,14 +38,14 @@ public sealed class ServerKeyMaterialTests
     [InlineData(ServerKeyPurpose.Signing)]
     [InlineData(ServerKeyPurpose.Encryption)]
     public void Every_generated_key_is_new(ServerKeyPurpose purpose) =>
-        Assert.NotEqual(ServerKeyMaterial.Generate(purpose, 1).Material, ServerKeyMaterial.Generate(purpose, 1).Material);
+        Assert.NotEqual(ServerKeyMaterial.Generate(purpose).Material, ServerKeyMaterial.Generate(purpose).Material);
 
     [Fact]
     public void A_key_is_refused_for_the_other_purpose()
     {
         Assert.Throws<InvalidOperationException>(
-            () => ServerKeyMaterial.ToSigningCredentials(ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption, 1)));
+            () => ServerKeyMaterial.ToSigningCredentials(ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption)));
         Assert.Throws<InvalidOperationException>(
-            () => ServerKeyMaterial.ToEncryptingCredentials(ServerKeyMaterial.Generate(ServerKeyPurpose.Signing, 1)));
+            () => ServerKeyMaterial.ToEncryptingCredentials(ServerKeyMaterial.Generate(ServerKeyPurpose.Signing)));
     }
 }

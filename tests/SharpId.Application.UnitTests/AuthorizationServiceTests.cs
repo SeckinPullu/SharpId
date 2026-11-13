@@ -42,7 +42,7 @@ public sealed class AuthorizationServiceTests
     [Fact]
     public async Task A_promptless_request_without_a_session_is_rejected_with_login_required()
     {
-        var decision = await AuthorizeAsync(Request() with { Session = null, PromptNone = true });
+        var decision = await AuthorizeAsync(Request() with { Session = null, Prompts = new(None: true, Login: false, Consent: false) });
 
         Assert.Equal(AuthorizationErrors.LoginRequired, Assert.IsType<AuthorizationRejected>(decision).Error);
         Assert.False(decision.EndSession);
@@ -56,13 +56,12 @@ public sealed class AuthorizationServiceTests
         var decision = await AuthorizeAsync(Request());
 
         Assert.Equal(new SignInRequired { EndSession = true }, decision);
-        await _clients.DidNotReceiveWithAnyArgs().FindAsync(default!, Cancellation);
     }
 
     [Fact]
     public async Task A_session_of_a_deleted_user_ends_even_without_prompting()
     {
-        var decision = await AuthorizeAsync(Request() with { Session = new UserSession(Guid.NewGuid(), Now), PromptNone = true });
+        var decision = await AuthorizeAsync(Request() with { Session = new UserSession(Guid.NewGuid(), Now), Prompts = new(None: true, Login: false, Consent: false) });
 
         Assert.Equal(AuthorizationErrors.LoginRequired, Assert.IsType<AuthorizationRejected>(decision).Error);
         Assert.True(decision.EndSession);
@@ -71,7 +70,7 @@ public sealed class AuthorizationServiceTests
     [Fact]
     public async Task Prompt_login_asks_for_sign_in_while_keeping_the_session()
     {
-        var decision = await AuthorizeAsync(Request() with { PromptLogin = true });
+        var decision = await AuthorizeAsync(Request() with { Prompts = new(None: false, Login: true, Consent: false) });
 
         Assert.Equal(new SignInRequired(), decision);
     }
@@ -102,14 +101,17 @@ public sealed class AuthorizationServiceTests
         Assert.IsType<SignInRequired>(decision);
     }
 
-    [Fact]
-    public async Task An_unknown_or_unsupported_client_is_rejected()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unknown_or_unsupported_client_is_rejected_before_asking_for_sign_in(bool signedIn)
     {
         _clients.FindAsync(ClientId, Arg.Any<CancellationToken>()).Returns((ClientInfo?)null);
 
-        var decision = await AuthorizeAsync(Request());
+        var decision = await AuthorizeAsync(Request() with { Session = signedIn ? new UserSession(_user.Id, Now) : null });
 
         Assert.Equal(AuthorizationErrors.UnauthorizedClient, Assert.IsType<AuthorizationRejected>(decision).Error);
+        await _users.DidNotReceiveWithAnyArgs().FindByIdAsync(default!, Cancellation);
     }
 
     [Fact]
@@ -117,7 +119,7 @@ public sealed class AuthorizationServiceTests
     {
         UseClient(ConsentType.Implicit);
 
-        var decision = await AuthorizeAsync(Request() with { PromptConsent = true });
+        var decision = await AuthorizeAsync(Request() with { Prompts = new(None: false, Login: false, Consent: true) });
 
         Assert.Null(Assert.IsType<AuthorizationApproved>(decision).Grant.ConsentId);
         await _consents.DidNotReceiveWithAnyArgs().FindAsync(default, default!, default!, Cancellation);
@@ -152,7 +154,7 @@ public sealed class AuthorizationServiceTests
     [Fact]
     public async Task A_promptless_request_needing_consent_is_rejected_with_consent_required()
     {
-        var decision = await AuthorizeAsync(Request() with { PromptNone = true });
+        var decision = await AuthorizeAsync(Request() with { Prompts = new(None: true, Login: false, Consent: false) });
 
         Assert.Equal(AuthorizationErrors.ConsentRequired, Assert.IsType<AuthorizationRejected>(decision).Error);
     }
@@ -162,7 +164,7 @@ public sealed class AuthorizationServiceTests
     {
         RememberConsent();
 
-        var decision = await AuthorizeAsync(Request() with { PromptConsent = true });
+        var decision = await AuthorizeAsync(Request() with { Prompts = new(None: false, Login: false, Consent: true) });
 
         Assert.IsType<ConsentRequired>(decision);
         await _consents.DidNotReceiveWithAnyArgs().FindAsync(default, default!, default!, Cancellation);
@@ -194,7 +196,7 @@ public sealed class AuthorizationServiceTests
     {
         var claims = await CreateService().GetUserInfoAsync(_user.Id, [StandardScopes.OpenId, StandardScopes.Profile], Cancellation);
 
-        Assert.Equal([new UserClaim("sub", _user.Id.ToString()), .. UserClaims.For(_user, [StandardScopes.Profile])], claims);
+        Assert.Equal([new UserClaim("sub", _user.Id.ToString("D")), .. UserClaims.For(_user, [StandardScopes.Profile])], claims);
     }
 
     [Fact]
@@ -203,17 +205,6 @@ public sealed class AuthorizationServiceTests
         _user.Deactivate();
 
         Assert.Null(await CreateService().GetUserInfoAsync(_user.Id, Scopes, Cancellation));
-    }
-
-    [Fact]
-    public void Signing_out_is_silent_only_when_the_hint_names_the_signed_in_user()
-    {
-        var userId = Guid.NewGuid();
-
-        Assert.True(AuthorizationService.CanSignOutSilently(userId, userId.ToString()));
-        Assert.False(AuthorizationService.CanSignOutSilently(userId, Guid.NewGuid().ToString()));
-        Assert.False(AuthorizationService.CanSignOutSilently(userId, null));
-        Assert.False(AuthorizationService.CanSignOutSilently(null, userId.ToString()));
     }
 
     private AuthorizationRequest Request() => new()

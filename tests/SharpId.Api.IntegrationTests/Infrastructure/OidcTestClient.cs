@@ -22,12 +22,14 @@ internal static partial class OidcTestClient
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    public static async Task CreateClientAsync(IServiceProvider services, string clientId, string consentType = ConsentTypes.Explicit)
+    public static async Task CreateClientAsync(
+        IServiceProvider services, string clientId, string consentType = ConsentTypes.Explicit, string? secret = null)
     {
         var descriptor = new OpenIddictApplicationDescriptor
         {
             ClientId = clientId,
-            ClientType = ClientTypes.Public,
+            ClientSecret = secret,
+            ClientType = secret is null ? ClientTypes.Public : ClientTypes.Confidential,
             ConsentType = consentType,
             DisplayName = "Test App",
             RedirectUris = { new Uri(RedirectUri) },
@@ -113,17 +115,41 @@ internal static partial class OidcTestClient
     public static string? QueryValue(Uri? location, string name) =>
         location is null ? null : QueryHelpers.ParseQuery(location.Query).TryGetValue(name, out var value) ? value.ToString() : null;
 
-    public static async Task<JsonElement> RedeemAsync(HttpClient client, string clientId, string code, string verifier)
+    public static async Task<JsonElement> RedeemAsync(
+        HttpClient client, string clientId, string code, string verifier, ClientSecret? secret = null)
     {
-        using var response = await PostFormAsync(
-            client,
-            "/connect/token",
-            [("grant_type", "authorization_code"), ("client_id", clientId), ("code", code), ("redirect_uri", RedirectUri), ("code_verifier", verifier)]);
+        using var response = await PostTokenRequestAsync(client, clientId, code, verifier, secret);
         var body = await response.Content.ReadAsStringAsync(Cancellation);
 
         Assert.True(response.IsSuccessStatusCode, body);
 
         return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    public static async Task<HttpResponseMessage> PostTokenRequestAsync(
+        HttpClient client, string clientId, string code, string verifier, ClientSecret? secret = null)
+    {
+        (string Name, string Value)[] fields =
+            [("grant_type", "authorization_code"), ("code", code), ("redirect_uri", RedirectUri), ("code_verifier", verifier)];
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/token");
+
+        if (secret is { InHeader: true })
+        {
+            request.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{secret.Value}")));
+        }
+        else
+        {
+            fields = [.. fields, ("client_id", clientId)];
+
+            if (secret is not null)
+            {
+                fields = [.. fields, ("client_secret", secret.Value)];
+            }
+        }
+
+        request.Content = new FormUrlEncodedContent(fields.Select(field => KeyValuePair.Create(field.Name, field.Value)));
+
+        return await client.SendAsync(request, Cancellation);
     }
 
     public static async Task<string> JwksAsync(HttpClient client) => await client.GetStringAsync("/.well-known/jwks", Cancellation);
@@ -168,3 +194,6 @@ internal static partial class OidcTestClient
 }
 
 internal sealed record Pkce(string Verifier, string Challenge);
+
+/// <summary>A confidential client's secret, sent with client_secret_basic when <see cref="InHeader"/> is true and client_secret_post otherwise.</summary>
+internal sealed record ClientSecret(string Value, bool InHeader);

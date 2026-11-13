@@ -16,6 +16,7 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
 {
     private const string ClientId = "web";
     private const string Email = "ada.lovelace@example.com";
+    private const string ClientSecretValue = "client-secret-for-tests";
     private static readonly TimeSpan LogWriteTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReadyTimeout = TimeSpan.FromSeconds(30);
 
@@ -123,6 +124,9 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
         Assert.Equal(Issuer + "connect/endsession", discovery.GetProperty("end_session_endpoint").GetString());
         Assert.Equal(["S256"], discovery.GetProperty("code_challenge_methods_supported").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(["authorization_code"], discovery.GetProperty("grant_types_supported").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(
+            ["client_secret_basic", "client_secret_post"],
+            discovery.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(value => value.GetString()).Order());
         Assert.False(discovery.TryGetProperty("introspection_endpoint", out _));
         Assert.False(discovery.TryGetProperty("revocation_endpoint", out _));
     }
@@ -140,7 +144,7 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
         {
             var page = await first.Content.ReadAsStringAsync(Cancellation);
             Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-            Assert.Contains("Allow Test App to access your SharpId account?", page, StringComparison.Ordinal);
+            Assert.Contains("Allow Test App to sign you in with SharpId?", page, StringComparison.Ordinal);
             Assert.Contains("Your email address", page, StringComparison.Ordinal);
             (await SubmitAsync(browser, page, "/connect/authorize", "submit.accept")).Dispose();
         }
@@ -236,6 +240,78 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
     }
 
     [Fact]
+    public async Task Max_age_zero_asks_for_the_password_once_without_looping()
+    {
+        var (factory, _) = await StartAsync();
+        await using var host = factory;
+        using var browser = factory.CreateBrowser();
+        (await RegisterAsync(browser, Email)).Dispose();
+        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit);
+
+        using var challenge = await browser.GetAsync(AuthorizePath(ClientId, "openid", NewPkce(), ("max_age", "0")), Cancellation);
+        Assert.Equal("/account/login", challenge.Headers.Location!.AbsolutePath);
+        var returnUrl = QueryValue(challenge.Headers.Location, "ReturnUrl");
+        Assert.DoesNotContain("max_age", returnUrl, StringComparison.Ordinal);
+
+        using var login = await LoginAsync(browser, Email, returnUrl);
+        using var back = await browser.GetAsync(login.Headers.Location!.OriginalString, Cancellation);
+
+        Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        Assert.NotNull(QueryValue(back.Headers.Location, "code"));
+    }
+
+    [Theory]
+    [InlineData(ConsentTypes.External)]
+    [InlineData(ConsentTypes.Systematic)]
+    public async Task Clients_with_an_unsupported_consent_type_are_rejected_before_sign_in(string consentType)
+    {
+        var (factory, _) = await StartAsync();
+        await using var host = factory;
+        using var browser = factory.CreateBrowser();
+        await CreateClientAsync(factory.Services, ClientId, consentType);
+
+        using var response = await browser.GetAsync(AuthorizePath(ClientId, "openid", NewPkce()), Cancellation);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(RedirectUri, response.Headers.Location!.GetLeftPart(UriPartial.Path));
+        Assert.Equal(Errors.UnauthorizedClient, QueryValue(response.Headers.Location, "error"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Confidential_clients_redeem_codes_with_client_secret_basic_or_post(bool inHeader)
+    {
+        var (factory, _) = await StartAsync();
+        await using var host = factory;
+        using var browser = factory.CreateBrowser();
+        (await RegisterAsync(browser, Email)).Dispose();
+        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit, ClientSecretValue);
+
+        var tokens = await RunFlowAsync(browser, factory, "openid", new ClientSecret(ClientSecretValue, inHeader));
+
+        Assert.True(tokens.TryGetProperty("id_token", out _));
+    }
+
+    [Fact]
+    public async Task Confidential_clients_cannot_redeem_codes_without_their_secret()
+    {
+        var (factory, _) = await StartAsync();
+        await using var host = factory;
+        using var browser = factory.CreateBrowser();
+        (await RegisterAsync(browser, Email)).Dispose();
+        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit, ClientSecretValue);
+        var pkce = NewPkce();
+        var code = await AuthorizeAsync(browser, "openid", pkce);
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+
+        using var response = await PostTokenRequestAsync(client, ClientId, code, pkce.Verifier, new ClientSecret("wrong-secret", InHeader: false));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains(Errors.InvalidClient, await response.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_deactivated_user_loses_the_session_at_the_next_authorization()
     {
         var (factory, _) = await StartAsync();
@@ -320,6 +396,24 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/account/login", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task End_session_with_an_unregistered_redirect_lands_on_the_login_page_without_signing_out()
+    {
+        var (factory, _) = await StartAsync();
+        await using var host = factory;
+        using var browser = factory.CreateBrowser();
+        (await RegisterAsync(browser, Email)).Dispose();
+        await CreateClientAsync(factory.Services, ClientId);
+        var path = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            "/connect/endsession", new Dictionary<string, string?> { ["client_id"] = ClientId, ["post_logout_redirect_uri"] = "https://evil.example/" });
+
+        using var response = await browser.GetAsync(path, Cancellation);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/account/login", response.Headers.Location!.OriginalString);
+        Assert.False(ClearsSession(response));
     }
 
     [Fact]
@@ -444,13 +538,16 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("https")]
-    public async Task Plain_http_is_rejected_while_https_is_required_even_if_an_unknown_proxy_claims_https(string? forwardedProto)
+    [InlineData("203.0.113.9", null)]
+    [InlineData("203.0.113.9", "https")]
+    [InlineData("127.0.0.1", "https")]
+    [InlineData("::1", "https")]
+    public async Task Plain_http_is_rejected_while_https_is_required_even_if_an_untrusted_proxy_claims_https(
+        string remoteAddress, string? forwardedProto)
     {
         // The in-memory server has no remote address, which ForwardedHeaders would treat as trusted.
         var (factory, _) = await StartAsync(
-            configureServices: services => services.AddSingleton<IStartupFilter>(new FixedRemoteAddress(IPAddress.Parse("203.0.113.9"))));
+            configureServices: services => services.AddSingleton<IStartupFilter>(new FixedRemoteAddress(IPAddress.Parse(remoteAddress))));
         await using var host = factory;
         using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("http://localhost") });
         using var request = new HttpRequestMessage(HttpMethod.Get, "/.well-known/openid-configuration");
@@ -511,9 +608,17 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
-    private async Task<JsonElement> RunFlowAsync(HttpClient browser, SharpIdFactory factory, string scope)
+    private async Task<JsonElement> RunFlowAsync(HttpClient browser, SharpIdFactory factory, string scope, ClientSecret? secret = null)
     {
         var pkce = NewPkce();
+        var code = await AuthorizeAsync(browser, scope, pkce);
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+
+        return await RedeemAsync(client, ClientId, code, pkce.Verifier, secret);
+    }
+
+    private static async Task<string> AuthorizeAsync(HttpClient browser, string scope, Pkce pkce)
+    {
         var response = await browser.GetAsync(AuthorizePath(ClientId, scope, pkce), Cancellation);
 
         if (response.StatusCode == HttpStatusCode.OK)
@@ -528,9 +633,7 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             Assert.Equal("state-123", QueryValue(response.Headers.Location, "state"));
 
-            using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-
-            return await RedeemAsync(client, ClientId, QueryValue(response.Headers.Location, "code")!, pkce.Verifier);
+            return QueryValue(response.Headers.Location, "code")!;
         }
     }
 

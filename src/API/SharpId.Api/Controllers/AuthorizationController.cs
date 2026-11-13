@@ -26,7 +26,6 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
     private const string DenyButton = "submit.deny";
     private const string SignOutButton = "submit.signout";
     private const string AntiforgeryField = "__RequestVerificationToken";
-    private const string LoginPath = "/account/login";
 
     [HttpGet("~/connect/authorize")]
     [HttpPost("~/connect/authorize")]
@@ -68,7 +67,7 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
     [Produces("application/json")]
     public async Task<IActionResult> UserInfo(CancellationToken cancellationToken)
     {
-        var claims = Guid.TryParse(User.GetClaim(Claims.Subject), out var userId)
+        var claims = SubjectIdentifier.Parse(User.GetClaim(Claims.Subject)) is { } userId
             ? await authorization.GetUserInfoAsync(userId, [.. User.GetScopes()], cancellationToken)
             : null;
 
@@ -77,7 +76,7 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
             return Challenge(Error(Errors.InvalidToken, "The access token belongs to a user who can no longer sign in."), Scheme);
         }
 
-        return Ok(claims.ToDictionary(claim => claim.Type, JsonValue, StringComparer.Ordinal));
+        return Ok(claims.ToDictionary(claim => claim.Type, claim => Typed(claim).JsonValue, StringComparer.Ordinal));
     }
 
     [HttpGet("~/connect/endsession")]
@@ -90,7 +89,7 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
         // For end session requests, OpenIddict authenticates the id_token_hint it already validated.
         var hint = await HttpContext.AuthenticateAsync(Scheme);
 
-        if (session is null || AuthorizationService.CanSignOutSilently(session.UserId, hint.Principal?.GetClaim(Claims.Subject)))
+        if (session is null || session.HasSubject(hint.Principal?.GetClaim(Claims.Subject)))
         {
             return await SignOutAsync();
         }
@@ -105,16 +104,10 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
 
     private async Task<IActionResult> SignOutAsync()
     {
-        var userId = SessionCookie.UserId(User);
-        await SessionCookie.SignOutAsync(HttpContext);
-
-        if (userId is not null)
-        {
-            logger.LogInformation("User {UserId} signed out", userId);
-        }
+        await SessionCookie.SignOutAsync(HttpContext, logger);
 
         // OpenIddict prefers the client's registered post_logout_redirect_uri over this one.
-        return SignOut(new AuthenticationProperties { RedirectUri = LoginPath }, Scheme);
+        return SignOut(new AuthenticationProperties { RedirectUri = SessionCookie.LoginPath }, Scheme);
     }
 
     private async Task<AuthorizationRequest> ReadRequestAsync()
@@ -127,9 +120,10 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
             ClientId = request.ClientId!,
             Scopes = [.. request.GetScopes()],
             Session = await SessionCookie.ReadAsync(HttpContext),
-            PromptNone = request.HasPromptValue(PromptValues.None),
-            PromptLogin = request.HasPromptValue(PromptValues.Login),
-            PromptConsent = request.HasPromptValue(PromptValues.Consent),
+            Prompts = new RequestedPrompts(
+                None: request.HasPromptValue(PromptValues.None),
+                Login: request.HasPromptValue(PromptValues.Login),
+                Consent: request.HasPromptValue(PromptValues.Consent)),
             MaxAge = request.MaxAge is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
         };
     }
@@ -138,12 +132,12 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
     {
         if (decision.EndSession)
         {
-            await SessionCookie.SignOutAsync(HttpContext);
+            await SessionCookie.SignOutAsync(HttpContext, logger);
         }
 
         return decision switch
         {
-            SignInRequired => Challenge(new AuthenticationProperties { RedirectUri = ReturnUrlWithoutLoginPrompt() }, SessionCookie.Scheme),
+            SignInRequired => Challenge(new AuthenticationProperties { RedirectUri = ReturnUrlAfterSignIn() }, SessionCookie.Scheme),
             AuthorizationRejected rejected => Forbid(Error(rejected.Error, rejected.Description), Scheme),
             ConsentRequired consent => View("Consent", new ConsentViewModel
             {
@@ -159,7 +153,7 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
     private static ClaimsPrincipal CreatePrincipal(AuthorizationGrant grant)
     {
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
-        identity.SetClaim(Claims.Subject, grant.UserId.ToString());
+        identity.SetClaim(Claims.Subject, SubjectIdentifier.For(grant.UserId));
 
         if (grant.AuthenticatedAt is { } authenticatedAt)
         {
@@ -168,7 +162,7 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
 
         foreach (var claim in grant.IdentityClaims)
         {
-            identity.AddClaim(new Claim(claim.Type, claim.Value, ClaimValueType(claim.ValueType)));
+            identity.AddClaim(new Claim(claim.Type, claim.Value, Typed(claim).ClaimValueType));
         }
 
         identity.SetScopes(grant.Scopes);
@@ -186,10 +180,11 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
         return new ClaimsPrincipal(identity);
     }
 
-    // After signing in, coming back with prompt=login would ask for the password forever.
-    private string ReturnUrlWithoutLoginPrompt()
+    // After signing in, coming back with prompt=login or max_age would ask for the password forever.
+    private string ReturnUrlAfterSignIn()
     {
         var parameters = RequestParameters()
+            .Where(parameter => parameter.Key != Parameters.MaxAge)
             .Select(parameter => parameter.Key == Parameters.Prompt
                 ? new KeyValuePair<string, StringValues>(parameter.Key, WithoutLogin(parameter.Value))
                 : parameter)
@@ -215,17 +210,10 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
         [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = description,
     });
 
-    private static string ClaimValueType(UserClaimValueType type) => type switch
+    private static (string ClaimValueType, object JsonValue) Typed(UserClaim claim) => claim.ValueType switch
     {
-        UserClaimValueType.Boolean => ClaimValueTypes.Boolean,
-        UserClaimValueType.Integer => ClaimValueTypes.Integer64,
-        _ => ClaimValueTypes.String,
-    };
-
-    private static object JsonValue(UserClaim claim) => claim.ValueType switch
-    {
-        UserClaimValueType.Boolean => bool.Parse(claim.Value),
-        UserClaimValueType.Integer => long.Parse(claim.Value, CultureInfo.InvariantCulture),
-        _ => claim.Value,
+        UserClaimValueType.Boolean => (ClaimValueTypes.Boolean, bool.Parse(claim.Value)),
+        UserClaimValueType.Integer => (ClaimValueTypes.Integer64, long.Parse(claim.Value, CultureInfo.InvariantCulture)),
+        _ => (ClaimValueTypes.String, claim.Value),
     };
 }

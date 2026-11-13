@@ -10,14 +10,20 @@ public sealed record AuthorizationRequest
     /// <summary>The signed-in user, or null without a session.</summary>
     public UserSession? Session { get; init; }
 
-    public bool PromptNone { get; init; }
-
-    public bool PromptLogin { get; init; }
-
-    public bool PromptConsent { get; init; }
+    public RequestedPrompts Prompts { get; init; }
 
     public TimeSpan? MaxAge { get; init; }
 }
 
+/// <summary>The <c>prompt</c> values of an authorization request that SharpId acts on.</summary>
+public readonly record struct RequestedPrompts(bool None, bool Login, bool Consent);
+
 /// <summary>The user behind the session cookie and when they last entered their password.</summary>
-public sealed record UserSession(Guid UserId, DateTimeOffset? AuthenticatedAt);
+public sealed record UserSession(Guid UserId, DateTimeOffset? AuthenticatedAt)
+{
+    /// <summary>True when the password was entered longer than <paramref name="maxAge"/> ago, or at an unknown time.</summary>
+    public bool IsOlderThan(TimeSpan maxAge, DateTimeOffset now) => AuthenticatedAt is not { } authenticatedAt || now - authenticatedAt > maxAge;
+
+    /// <summary>True when <paramref name="subject"/> names this session's user.</summary>
+    public bool HasSubject(string? subject) => SubjectIdentifier.Parse(subject) == UserId;
+}

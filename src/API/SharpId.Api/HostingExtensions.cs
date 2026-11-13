@@ -45,7 +45,7 @@ internal static class HostingExtensions
         builder.Services.AddPasswordHashing();
         builder.Services.AddPersistence();
         builder.Services.AddApplication();
-        builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores());
+        builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores(), Authentication.SessionCookie.LoginPath);
         builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);
         builder.Services.AddForwardedHeaders();
@@ -86,12 +86,19 @@ internal static class HostingExtensions
         services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<ProxyOptions>>((options, proxy) =>
             {
-                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                // ASP.NET Core trusts loopback by default and every proxy once both lists are empty,
+                // so without configured networks no forwarded header is read at all.
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
 
                 foreach (var network in proxy.Value.ParsedKnownNetworks)
                 {
                     options.KnownIPNetworks.Add(network);
                 }
+
+                options.ForwardedHeaders = options.KnownIPNetworks.Count > 0
+                    ? ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+                    : ForwardedHeaders.None;
             });
 
     private static void AddSessionCookie(this IServiceCollection services)
@@ -106,7 +113,7 @@ internal static class HostingExtensions
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.ExpireTimeSpan = SessionLifetime;
                 options.SlidingExpiration = true;
-                options.LoginPath = "/account/login";
+                options.LoginPath = Authentication.SessionCookie.LoginPath;
                 options.LogoutPath = "/account/logout";
             });
 

@@ -68,13 +68,7 @@ public sealed class AccountController(UserService users, TimeProvider timeProvid
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        var userId = SessionCookie.UserId(User);
-        await SessionCookie.SignOutAsync(HttpContext);
-
-        if (userId is not null)
-        {
-            logger.LogInformation("User {UserId} signed out", userId);
-        }
+        await SessionCookie.SignOutAsync(HttpContext, logger);
 
         return RedirectToAction(nameof(Login));
     }

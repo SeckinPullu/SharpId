@@ -60,13 +60,13 @@ public sealed class OptionsValidationTests
     {
         var options = new BrandingOptions();
 
-        Assert.Equal("SharpId", options.DisplayName);
+        Assert.Equal("SharpId", options.Name);
         Assert.Empty(Validate(options));
     }
 
     [Fact]
     public void Branding_options_trim_the_name() =>
-        Assert.Equal("Acme ID", new BrandingOptions { Name = "  Acme ID " }.DisplayName);
+        Assert.Equal("Acme ID", new BrandingOptions { Name = "  Acme ID " }.Name);
 
     [Theory]
     [InlineData("")]

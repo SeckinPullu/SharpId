@@ -75,11 +75,13 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - OpenIddict, with its EF Core stores ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)). `SharpId.Application` stays free of OpenIddict and manages clients through its own abstraction.
 - Authorization Code with mandatory PKCE (`S256` only), refresh token rotation, Client Credentials, discovery, `userinfo` and `id_token`. Implicit and Password grants stay disabled, and v1 has no introspection or revocation endpoint.
 - Endpoints: `/connect/authorize`, `/connect/token`, `/connect/userinfo`, `/connect/endsession`, `/.well-known/openid-configuration` and `/.well-known/jwks`.
-- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes.
+- Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
+- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes. `role` and `aud` arrive with Slice 7.
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
-- Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`), access token 15 minutes (`Tokens__AccessTokenLifetime`, also used for the `id_token`), refresh token 14 days.
+- Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days. Startup fails outside these ranges.
 - Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization and asked again only for new scopes or `prompt=consent`.
-- Authorization and `userinfo` check that the user still exists and is active. Ending a session needs a confirmation unless a valid `id_token_hint` names the signed-in user.
+- Authorization rejects a client with an unsupported consent type before asking the user to sign in. Authorization and `userinfo` check that the user still exists and is active.
+- Ending a session needs a confirmation unless a valid `id_token_hint` names the signed-in user. An invalid end session request, such as one with an unregistered `post_logout_redirect_uri`, lands on the login page without signing out.
 
 ## Users
 
@@ -163,6 +165,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - Serilog writes to the console and to the selected database. The structure allows more sinks later.
 - Sinks: `Serilog.Sinks.Postgresql.Alternative` and `Serilog.Sinks.MSSqlServer`, chosen by `Database__Provider`.
 - Default level is `Information`; `Microsoft.*`, `System.*` and `OpenIddict.*` are `Warning`, since OpenIddict logs whole requests and tokens below that. Levels are configurable.
+- Data Protection's warning that keys may be stored unencrypted is dropped, since the key column is encrypted.
 - `Logging__Database__Enabled` defaults to on.
 - An EF migration creates the `Logs` table, and the sink's auto-create stays off to avoid races between replicas.
 - `Logging__RetentionDays` defaults to 30. A background job deletes older rows through a repository.
@@ -173,7 +176,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 - HTTP on port 8080 behind a TLS-terminating proxy.
 - `Server__Issuer` is required, must be a root URL without a path, and fixes discovery URLs regardless of the `Host` header.
-- `Proxy__KnownNetworks` lists the CIDR ranges of proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are trusted.
+- `Proxy__KnownNetworks` lists the CIDR ranges of proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are trusted. No other address is trusted, loopback included, and without the setting no forwarded header is read.
 - `Server__RequireHttps` defaults to on. Turning it off for local development logs a warning.
 - Base image `aspnet:10.0-noble-chiseled-extra`, non-root and shell-less.
 - `/health/live` checks nothing but the process. `/health/ready` fails while the database is unreachable or has pending migrations, or the server keys are not loaded.

@@ -12,7 +12,7 @@ public static class StandardScopes
 
     public static ScopeDescription Describe(string scope) => scope switch
     {
-        OpenId => new(scope, "Sign you in with your account"),
+        OpenId => new(scope, "Know who you are when you sign in"),
         Profile => new(scope, "Your first and last name"),
         Email => new(scope, "Your email address"),
         Phone => new(scope, "Your phone number"),
