@@ -1,0 +1,35 @@
+namespace SharpId.Application.Authorization;
+
+/// <summary>What the authorization endpoint answers to a request.</summary>
+public abstract record AuthorizationDecision
+{
+    /// <summary>The session belongs to a user who can no longer sign in, so its cookie must go.</summary>
+    public bool EndSession { get; init; }
+}
+
+/// <summary>The user has to sign in, or sign in again, before the request can continue.</summary>
+public sealed record SignInRequired : AuthorizationDecision;
+
+/// <summary>The request fails with an OpenID Connect error returned to the client.</summary>
+public sealed record AuthorizationRejected(string Error, string Description) : AuthorizationDecision;
+
+/// <summary>The user has to approve the scopes on the consent page.</summary>
+public sealed record ConsentRequired(string ClientDisplayName, IReadOnlyList<ScopeDescription> Scopes) : AuthorizationDecision;
+
+/// <summary>Tokens can be issued for the grant.</summary>
+public sealed record AuthorizationApproved(AuthorizationGrant Grant) : AuthorizationDecision;
+
+/// <summary>Everything the tokens of an approved request carry.</summary>
+public sealed record AuthorizationGrant(
+    Guid UserId,
+    IReadOnlyCollection<string> Scopes,
+    string? ConsentId,
+    DateTimeOffset? AuthenticatedAt,
+    IReadOnlyList<UserClaim> IdentityClaims);
+
+public static class AuthorizationErrors
+{
+    public const string LoginRequired = "login_required";
+    public const string ConsentRequired = "consent_required";
+    public const string UnauthorizedClient = "unauthorized_client";
+}

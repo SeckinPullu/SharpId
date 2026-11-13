@@ -66,6 +66,18 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["MasterSecret must be at least 32 bytes."], With((MasterSecretKey, Secret)));
 
     [Fact]
+    public Task An_issuer_with_a_path_stops_startup() =>
+        AssertStartupFailsAsync(["Issuer must be a root URL without a path."], With((IssuerKey, "https://example.com/auth")));
+
+    [Fact]
+    public Task A_branding_name_with_control_characters_stops_startup() =>
+        AssertStartupFailsAsync(["Name must not contain control characters."], With(("Branding__Name", "Acme\tID")));
+
+    [Fact]
+    public Task A_known_network_that_is_not_a_cidr_range_stops_startup() =>
+        AssertStartupFailsAsync(["KnownNetworks entry 'proxy' is not a CIDR range"], With(("Proxy__KnownNetworks__0", "proxy")));
+
+    [Fact]
     public Task Unreachable_database_stops_startup_while_auto_migration_is_on() =>
         AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], With());
 

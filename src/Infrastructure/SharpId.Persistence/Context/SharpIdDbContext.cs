@@ -12,6 +12,7 @@ public sealed class SharpIdDbContext(DbContextOptions<SharpIdDbContext> options,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SharpIdDbContext).Assembly);
+        modelBuilder.UseOpenIddict<Guid>();
         modelBuilder.ApplyFieldEncryption(FieldEncryptor);
     }
 }

@@ -79,6 +79,14 @@ public sealed class SharpIdRulesTests
         Assert.Contains("SharpId.Infrastructure.Jobs.OpenIddictStoreConsumer", SharpIdRules.OpenIddictEfStoreUsers(Fixtures));
 
     [Fact]
+    public void OpenIddict_rule_detects_an_application_service_using_openiddict() =>
+        Assert.Contains("SharpId.Application.Services.OpenIddictClientService", SharpIdRules.OpenIddictUsers(Fixtures));
+
+    [Fact]
+    public void OpenIddict_rule_accepts_a_service_behind_an_abstraction() =>
+        Assert.DoesNotContain("SharpId.Application.Services.IdentityHashingService", SharpIdRules.OpenIddictUsers(Fixtures));
+
+    [Fact]
     public void Field_encryptor_rule_detects_a_service_encrypting_by_hand() =>
         Assert.Contains("SharpId.Application.Services.ManualEncryptionService", SharpIdRules.FieldEncryptorUsers(Fixtures));
 

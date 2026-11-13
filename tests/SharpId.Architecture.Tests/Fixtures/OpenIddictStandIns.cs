@@ -1,3 +1,9 @@
-namespace OpenIddict.EntityFrameworkCore;
+namespace OpenIddict.EntityFrameworkCore
+{
+    internal sealed class FixtureStore;
+}
 
-internal sealed class FixtureStore;
+namespace OpenIddict.Abstractions
+{
+    internal sealed class FixtureApplicationManager;
+}

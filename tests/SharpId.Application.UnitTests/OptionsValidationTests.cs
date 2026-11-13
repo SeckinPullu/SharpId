@@ -31,9 +31,70 @@ public sealed class OptionsValidationTests
             new DatabaseOptions { Provider = DatabaseProvider.PostgreSql, ConnectionString = connectionString },
             nameof(DatabaseOptions.ConnectionString));
 
+    [Theory]
+    [InlineData("https://auth.example.com")]
+    [InlineData("https://auth.example.com/")]
+    public void Server_options_accept_an_https_root_issuer(string issuer) =>
+        Assert.Empty(Validate(new ServerOptions { Issuer = issuer }));
+
     [Fact]
-    public void Server_options_accept_an_https_issuer() =>
-        Assert.Empty(Validate(new ServerOptions { Issuer = "https://auth.example.com" }));
+    public void Token_options_default_to_five_minute_codes_and_fifteen_minute_access_tokens()
+    {
+        var options = new TokenOptions();
+
+        Assert.Equal(TimeSpan.FromMinutes(5), options.AuthorizationCodeLifetime);
+        Assert.Equal(TimeSpan.FromMinutes(15), options.AccessTokenLifetime);
+        Assert.Empty(Validate(options));
+    }
+
+    [Fact]
+    public void Token_options_reject_a_code_lifetime_out_of_range() =>
+        AssertInvalid(new TokenOptions { AuthorizationCodeLifetime = TimeSpan.FromHours(1) }, nameof(TokenOptions.AuthorizationCodeLifetime));
+
+    [Fact]
+    public void Token_options_reject_an_access_token_lifetime_out_of_range() =>
+        AssertInvalid(new TokenOptions { AccessTokenLifetime = TimeSpan.FromSeconds(10) }, nameof(TokenOptions.AccessTokenLifetime));
+
+    [Fact]
+    public void Branding_options_default_to_sharpid()
+    {
+        var options = new BrandingOptions();
+
+        Assert.Equal("SharpId", options.DisplayName);
+        Assert.Empty(Validate(options));
+    }
+
+    [Fact]
+    public void Branding_options_trim_the_name() =>
+        Assert.Equal("Acme ID", new BrandingOptions { Name = "  Acme ID " }.DisplayName);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Acme\nID")]
+    [InlineData("Acme\u0007")]
+    public void Branding_options_reject_an_empty_name_or_control_characters(string name) =>
+        AssertInvalid(new BrandingOptions { Name = System.Text.RegularExpressions.Regex.Unescape(name) }, nameof(BrandingOptions.Name));
+
+    [Fact]
+    public void Branding_options_reject_a_name_longer_than_the_limit() =>
+        AssertInvalid(new BrandingOptions { Name = new string('a', BrandingOptions.MaxNameLength + 1) }, nameof(BrandingOptions.Name));
+
+    [Fact]
+    public void Proxy_options_accept_cidr_ranges()
+    {
+        var options = new ProxyOptions { KnownNetworks = { "10.0.0.0/8", " fd00::/8 " } };
+
+        Assert.Empty(Validate(options));
+        Assert.Equal(["10.0.0.0/8", "fd00::/8"], options.ParsedKnownNetworks.Select(network => network.ToString()));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1")]
+    [InlineData("10.0.0.0/33")]
+    [InlineData("proxy")]
+    public void Proxy_options_reject_anything_but_a_cidr_range(string network) =>
+        AssertInvalid(new ProxyOptions { KnownNetworks = { network } }, nameof(ProxyOptions.KnownNetworks));
 
     [Fact]
     public void Server_options_require_https_by_default() =>
@@ -49,6 +110,8 @@ public sealed class OptionsValidationTests
     [InlineData("ftp://auth.example.com")]
     [InlineData("https://auth.example.com?tenant=1")]
     [InlineData("https://auth.example.com#fragment")]
+    [InlineData("https://example.com/auth")]
+    [InlineData("https://example.com/auth/")]
     public void Server_options_reject_an_invalid_issuer(string? issuer) =>
         AssertInvalid(new ServerOptions { Issuer = issuer }, nameof(ServerOptions.Issuer));
 

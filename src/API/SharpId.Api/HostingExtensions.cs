@@ -1,11 +1,15 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using SharpId.Api.Hosting;
 using SharpId.Application;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.Logging;
+using SharpId.Infrastructure.OpenIdConnect;
 using SharpId.Infrastructure.Security;
 using SharpId.Persistence.Context;
 
@@ -16,6 +20,7 @@ internal static class HostingExtensions
     private const string ReadyTag = "ready";
     private const string SessionCookie = "sharpid";
     private const string AntiforgeryCookie = "sharpid-antiforgery";
+    private const string DataProtectionApplicationName = "SharpId";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
 
     public static WebApplicationBuilder AddSharpIdServices(this WebApplicationBuilder builder)
@@ -26,17 +31,24 @@ internal static class HostingExtensions
             .AddValidatedOptions<LoggingOptions>(builder.Configuration, LoggingOptions.SectionName)
             .AddValidatedOptions<EncryptionOptions>(builder.Configuration, EncryptionOptions.SectionName)
             .AddValidatedOptions<RegistrationOptions>(builder.Configuration, RegistrationOptions.SectionName)
-            .AddValidatedOptions<PasswordHashingOptions>(builder.Configuration, PasswordHashingOptions.SectionName);
+            .AddValidatedOptions<PasswordHashingOptions>(builder.Configuration, PasswordHashingOptions.SectionName)
+            .AddValidatedOptions<TokenOptions>(builder.Configuration, TokenOptions.SectionName)
+            .AddValidatedOptions<BrandingOptions>(builder.Configuration, BrandingOptions.SectionName)
+            .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName);
 
-        // Application services take plain options, since Application stays free of Microsoft.Extensions.Options.
+        // Application services and views take plain options, since Application stays free of Microsoft.Extensions.Options.
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<RegistrationOptions>>().Value);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BrandingOptions>>().Value);
 
         builder.Services.AddSharpIdLogging(builder.Configuration);
         builder.Services.AddFieldEncryption();
         builder.Services.AddPasswordHashing();
         builder.Services.AddPersistence();
         builder.Services.AddApplication();
-        builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag);
+        builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores());
+        builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
+        builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);
+        builder.Services.AddForwardedHeaders();
         builder.Services.AddSessionCookie();
         builder.Services.AddAntiforgery();
         builder.Services.AddOptions<AntiforgeryOptions>()
@@ -48,8 +60,10 @@ internal static class HostingExtensions
 
     public static WebApplication UseSharpIdPipeline(this WebApplication app)
     {
+        app.UseForwardedHeaders();
         app.UseHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
         app.UseHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) });
+        app.UseMiddleware<ServerReadinessMiddleware>();
         app.UseStaticFiles();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -66,6 +80,19 @@ internal static class HostingExtensions
             app.Logger.LogWarning("Server:RequireHttps is off, which is safe for local development only");
         }
     }
+
+    // The issuer fixes the host, so only the client address and the scheme come from trusted proxies.
+    private static void AddForwardedHeaders(this IServiceCollection services) =>
+        services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IOptions<ProxyOptions>>((options, proxy) =>
+            {
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+                foreach (var network in proxy.Value.ParsedKnownNetworks)
+                {
+                    options.KnownIPNetworks.Add(network);
+                }
+            });
 
     private static void AddSessionCookie(this IServiceCollection services)
     {
