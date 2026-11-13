@@ -67,7 +67,7 @@ internal sealed class ServerKeyLoader(
         {
             var keys = await ReadAsync(cancellationToken);
 
-            if (keys.Count < Enum.GetValues<ServerKeyPurpose>().Length)
+            if (Enum.GetValues<ServerKeyPurpose>().Any(purpose => keys.All(key => key.Purpose != purpose)))
             {
                 await CreateMissingAsync(keys, cancellationToken);
                 keys = await ReadAsync(cancellationToken);

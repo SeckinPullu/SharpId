@@ -64,15 +64,13 @@ public sealed class OptionsValidationTests
         Assert.Empty(Validate(options));
     }
 
-    [Fact]
-    public void Branding_options_trim_the_name() =>
-        Assert.Equal("Acme ID", new BrandingOptions { Name = "  Acme ID " }.Name);
-
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("Acme\nID")]
     [InlineData("Acme\u0007")]
+    [InlineData("Acme\n")]
+    [InlineData("\tAcme")]
     public void Branding_options_reject_an_empty_name_or_control_characters(string name) =>
         AssertInvalid(new BrandingOptions { Name = System.Text.RegularExpressions.Regex.Unescape(name) }, nameof(BrandingOptions.Name));
 

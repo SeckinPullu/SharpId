@@ -80,6 +80,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
 - Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days. Startup fails outside these ranges.
 - Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization and asked again only for new scopes or `prompt=consent`.
+- `prompt=login` and `max_age` make the user enter the password again, and the `id_token` always carries `auth_time`. Whoever holds the browser can edit the authorization URL, so clients that need a fresh sign-in check `auth_time`, as OpenID Connect requires.
 - Authorization rejects a client with an unsupported consent type before asking the user to sign in. Authorization and `userinfo` check that the user still exists and is active.
 - Ending a session needs a confirmation unless a valid `id_token_hint` names the signed-in user. An invalid end session request, such as one with an unregistered `post_logout_redirect_uri`, lands on the login page without signing out.
 

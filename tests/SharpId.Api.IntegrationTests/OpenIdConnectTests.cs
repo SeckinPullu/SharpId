@@ -538,16 +538,20 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
     }
 
     [Theory]
-    [InlineData("203.0.113.9", null)]
-    [InlineData("203.0.113.9", "https")]
-    [InlineData("127.0.0.1", "https")]
-    [InlineData("::1", "https")]
+    [InlineData("203.0.113.9", null, null)]
+    [InlineData("203.0.113.9", "https", null)]
+    [InlineData("127.0.0.1", "https", null)]
+    [InlineData("::1", "https", null)]
+    [InlineData("203.0.113.9", "https", "10.0.0.0/8")]
+    [InlineData("127.0.0.1", "https", "10.0.0.0/8")]
+    [InlineData("::1", "https", "10.0.0.0/8")]
     public async Task Plain_http_is_rejected_while_https_is_required_even_if_an_untrusted_proxy_claims_https(
-        string remoteAddress, string? forwardedProto)
+        string remoteAddress, string? forwardedProto, string? knownNetwork)
     {
         // The in-memory server has no remote address, which ForwardedHeaders would treat as trusted.
         var (factory, _) = await StartAsync(
-            configureServices: services => services.AddSingleton<IStartupFilter>(new FixedRemoteAddress(IPAddress.Parse(remoteAddress))));
+            configureServices: services => services.AddSingleton<IStartupFilter>(new FixedRemoteAddress(IPAddress.Parse(remoteAddress))),
+            knownNetwork is null ? [] : [("Proxy:KnownNetworks:0", knownNetwork)]);
         await using var host = factory;
         using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("http://localhost") });
         using var request = new HttpRequestMessage(HttpMethod.Get, "/.well-known/openid-configuration");

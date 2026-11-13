@@ -59,6 +59,24 @@ public sealed class ServerKeyLoaderTests
     }
 
     [Fact]
+    public async Task A_missing_purpose_is_created_even_when_another_has_several_generations()
+    {
+        var signing = ServerKeyMaterial.Generate(ServerKeyPurpose.Signing);
+        var newerSigning = ServerKey.Create(
+            ServerKeyPurpose.Signing, 2, ServerKeyMaterial.SigningAlgorithm, ServerKeyMaterial.Generate(ServerKeyPurpose.Signing).Material);
+        var stored = new List<ServerKey> { signing, newerSigning };
+        var created = new List<ServerKey>();
+        await _repository.AddAsync(Arg.Do<ServerKey>(key => { created.Add(key); stored.Add(key); }), Arg.Any<CancellationToken>());
+        _repository.ListAsync(Arg.Any<CancellationToken>()).Returns([signing, newerSigning], stored);
+
+        using var loader = CreateLoader();
+        await loader.StartAsync(Cancellation);
+
+        Assert.True(_ring.IsLoaded);
+        Assert.Equal([ServerKeyPurpose.Encryption], created.Select(key => key.Purpose));
+    }
+
+    [Fact]
     public async Task The_newest_generation_of_each_purpose_is_used()
     {
         var keys = Keys();
