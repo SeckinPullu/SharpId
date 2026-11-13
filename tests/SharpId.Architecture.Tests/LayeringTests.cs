@@ -85,6 +85,14 @@ public sealed class LayeringTests
         Assert.Empty(new[] { ApplicationAssembly, ApiAssembly, DomainAssembly }.SelectMany(SharpIdRules.FieldEncryptorUsers));
 
     [Fact]
+    public void Only_infrastructure_uses_aspnetcore_identity() =>
+        Assert.Empty(AllAssemblies.Where(assembly => assembly != InfrastructureAssembly).SelectMany(SharpIdRules.AspNetCoreIdentityUsers));
+
+    [Fact]
+    public void Infrastructure_uses_aspnetcore_identity_for_password_hashing() =>
+        Assert.Contains("SharpId.Infrastructure.Security.Pbkdf2PasswordHasher", SharpIdRules.AspNetCoreIdentityUsers(InfrastructureAssembly));
+
+    [Fact]
     public void DbContext_types_live_in_the_context_namespace() =>
         Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.MisplacedDbContexts));
 

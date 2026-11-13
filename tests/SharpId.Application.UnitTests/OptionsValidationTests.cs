@@ -85,6 +85,23 @@ public sealed class OptionsValidationTests
     public void Encryption_options_reject_a_short_secret() =>
         AssertInvalid(new EncryptionOptions { MasterSecret = new string('s', 31) }, nameof(EncryptionOptions.MasterSecret));
 
+    [Fact]
+    public void Registration_options_default_to_enabled() =>
+        Assert.True(new RegistrationOptions().Enabled);
+
+    [Fact]
+    public void Password_hashing_options_default_to_the_minimum_iterations()
+    {
+        var options = new PasswordHashingOptions();
+
+        Assert.Equal(210_000, options.Iterations);
+        Assert.Empty(Validate(options));
+    }
+
+    [Fact]
+    public void Password_hashing_options_reject_fewer_iterations() =>
+        AssertInvalid(new PasswordHashingOptions { Iterations = 209_999 }, nameof(PasswordHashingOptions.Iterations));
+
     private static List<ValidationResult> Validate(object options)
     {
         var results = new List<ValidationResult>();

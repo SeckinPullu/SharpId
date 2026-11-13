@@ -56,6 +56,59 @@ namespace SharpId.Persistence.PostgreSql.Migrations
 
                     b.ToTable("Logs", (string)null);
                 });
+
+            modelBuilder.Entity("SharpId.Domain.Entities.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasAnnotation("SharpId:BlindIndexContext", "User.Email")
+                        .HasAnnotation("SharpId:BlindIndexNormalization", "Email")
+                        .HasAnnotation("SharpId:EncryptionContext", "User.Email");
+
+                    b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("EmailIndex")
+                        .IsRequired()
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)");
+
+                    b.Property<string>("FirstName")
+                        .HasColumnType("text")
+                        .HasAnnotation("SharpId:EncryptionContext", "User.FirstName");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LastName")
+                        .HasColumnType("text")
+                        .HasAnnotation("SharpId:EncryptionContext", "User.LastName");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasColumnType("text")
+                        .HasAnnotation("SharpId:EncryptionContext", "User.PhoneNumber");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmailIndex")
+                        .IsUnique();
+
+                    b.ToTable("Users", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }

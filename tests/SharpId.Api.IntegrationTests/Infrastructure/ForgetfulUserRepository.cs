@@ -1,0 +1,28 @@
+using Microsoft.Extensions.DependencyInjection;
+using SharpId.Application.Abstractions.Persistence;
+using SharpId.Domain.Entities;
+
+namespace SharpId.Api.IntegrationTests.Infrastructure;
+
+/// <summary>Never finds a user by email, so a duplicate registration reaches the database like a lost race.</summary>
+internal sealed class ForgetfulUserRepository(IUserRepository inner) : IUserRepository
+{
+    public static void Replace(IServiceCollection services)
+    {
+        var real = services.Single(service => service.ServiceType == typeof(IUserRepository));
+        services.Remove(real);
+        services.AddScoped(real.ImplementationType!);
+        services.AddScoped<IUserRepository>(provider =>
+            new ForgetfulUserRepository((IUserRepository)provider.GetRequiredService(real.ImplementationType!)));
+    }
+
+    public Task<User?> FindByEmailAsync(string email, CancellationToken cancellationToken = default) =>
+        Task.FromResult<User?>(null);
+
+    public Task<User?> FindByIdAsync(object id, CancellationToken cancellationToken = default) =>
+        inner.FindByIdAsync(id, cancellationToken);
+
+    public Task AddAsync(User entity, CancellationToken cancellationToken = default) => inner.AddAsync(entity, cancellationToken);
+
+    public void Remove(User entity) => inner.Remove(entity);
+}

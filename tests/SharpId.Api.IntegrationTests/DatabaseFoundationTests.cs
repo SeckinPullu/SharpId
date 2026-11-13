@@ -1,9 +1,11 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SharpId.Api.IntegrationTests.Infrastructure;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Domain.Entities;
+using SharpId.Persistence.Context;
 
 namespace SharpId.Api.IntegrationTests;
 
@@ -24,7 +26,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(await TableExistsAsync(connectionString, "Logs"));
-        Assert.Equal(1, await MigrationCountAsync(connectionString));
+        Assert.Equal(ExpectedMigrationCount(factory), await MigrationCountAsync(connectionString));
     }
 
     [Fact]
@@ -51,7 +53,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
             Task.Run(() => first.CreateClient().Dispose(), Cancellation),
             Task.Run(() => second.CreateClient().Dispose(), Cancellation));
 
-        Assert.Equal(1, await MigrationCountAsync(connectionString));
+        Assert.Equal(ExpectedMigrationCount(first), await MigrationCountAsync(connectionString));
     }
 
     [Fact]
@@ -67,7 +69,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
             Task.Run(() => second.CreateClient().Dispose(), Cancellation),
             Task.Run(() => third.CreateClient().Dispose(), Cancellation));
 
-        Assert.Equal(1, await MigrationCountAsync(connectionString));
+        Assert.Equal(ExpectedMigrationCount(first), await MigrationCountAsync(connectionString));
     }
 
     [Fact]
@@ -164,6 +166,13 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
         {
             Assert.Null(await scope.ServiceProvider.GetRequiredService<IRepository<LogEntry>>().FindByIdAsync(entry.Id, Cancellation));
         }
+    }
+
+    private static int ExpectedMigrationCount(SharpIdFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+
+        return scope.ServiceProvider.GetRequiredService<SharpIdDbContext>().Database.GetMigrations().Count();
     }
 
     private static ILogger CreateLogger(SharpIdFactory factory, string category) =>

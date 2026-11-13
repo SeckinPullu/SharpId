@@ -87,6 +87,10 @@ public sealed class SharpIdRulesTests
         Assert.DoesNotContain("SharpId.Application.Abstractions.Security.IFieldEncryptor", SharpIdRules.FieldEncryptorUsers(Fixtures));
 
     [Fact]
+    public void Identity_rule_detects_a_service_hashing_with_aspnetcore_identity() =>
+        Assert.Contains("SharpId.Application.Services.IdentityHashingService", SharpIdRules.AspNetCoreIdentityUsers(Fixtures));
+
+    [Fact]
     public void DbContext_placement_rule_detects_a_misplaced_context() =>
         Assert.Contains("SharpId.Persistence.Data.RogueDbContext", SharpIdRules.MisplacedDbContexts(Fixtures));
 

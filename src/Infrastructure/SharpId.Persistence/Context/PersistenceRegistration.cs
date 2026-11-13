@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Options;
@@ -17,12 +18,19 @@ public static class PersistenceRegistration
     public static IServiceCollection AddPersistence(this IServiceCollection services)
     {
         services.AddSingleton<IValidateOptions<DatabaseOptions>, ConnectionStringValidator>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<BlindIndexInterceptor>();
+        services.AddSingleton<TimestampInterceptor>();
         services.AddDbContext<SharpIdDbContext>((provider, builder) =>
             UseConfiguredProvider(builder, provider.GetRequiredService<IOptions<DatabaseOptions>>().Value)
-                .UseFieldEncryption());
+                .UseFieldEncryption()
+                .AddInterceptors(
+                    provider.GetRequiredService<BlindIndexInterceptor>(),
+                    provider.GetRequiredService<TimestampInterceptor>()));
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
+        services.AddScoped<IUserRepository, UserRepository>();
         services.AddHostedService<DatabaseMigrationService>();
 
         return services;
