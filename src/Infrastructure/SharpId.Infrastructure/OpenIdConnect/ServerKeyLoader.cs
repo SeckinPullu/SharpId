@@ -40,7 +40,8 @@ internal sealed class ServerKeyLoader(
         }
     }
 
-    public void Dispose() => _stopping.Dispose();
+    // Cancels without disposing, like BackgroundService: a second StopAsync may arrive after disposal.
+    public void Dispose() => _stopping.Cancel();
 
     private async Task RetryAsync(CancellationToken stoppingToken)
     {

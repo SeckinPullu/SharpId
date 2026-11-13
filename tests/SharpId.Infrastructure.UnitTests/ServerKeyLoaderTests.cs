@@ -83,6 +83,19 @@ public sealed class ServerKeyLoaderTests
         Assert.False(_ring.IsLoaded);
     }
 
+    [Fact]
+    public async Task Stopping_after_the_host_disposed_the_loader_does_not_throw()
+    {
+        // WebApplicationFactory stops the host again after Program's RunAsync has stopped and disposed it.
+        _repository.ListAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database down"));
+        var loader = CreateLoader();
+        await loader.StartAsync(Cancellation);
+        await loader.StopAsync(Cancellation);
+        loader.Dispose();
+
+        await loader.StopAsync(Cancellation);
+    }
+
     private static List<ServerKey> Keys() =>
         [ServerKeyMaterial.Generate(ServerKeyPurpose.Signing, 1), ServerKeyMaterial.Generate(ServerKeyPurpose.Encryption, 1)];
 
