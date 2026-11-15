@@ -74,7 +74,7 @@ internal sealed class BackgroundJobService(
 
             if (lost.Value)
             {
-                logger.LogWarning("Background job {Job} stopped because this replica lost its lease", job.Name);
+                logger.LogWarning("Background job {Job} stopped because this replica could not renew its lease", job.Name);
             }
             else
             {
@@ -93,17 +93,17 @@ internal sealed class BackgroundJobService(
         await running.CancelAsync();
         await renewing;
 
+        // Not the stopping token: a shutdown arriving now must still record the finished run.
         if (!lost.Value)
         {
             await GiveBackAsync(() => leases.TryCompleteAsync(
-                job.Name, succeeded ? job.Interval : timings.RetryDelay, stoppingToken));
+                job.Name, succeeded ? job.Interval : timings.RetryDelay, CancellationToken.None));
         }
     }
 
+    // Any failed renewal cancels the run: a replica whose clock runs ahead may already see the lock as expired.
     private async Task RenewWhileRunningAsync(CancellationTokenSource running, StrongBox<bool> lost)
     {
-        var lockedUntil = timeProvider.GetUtcNow() + timings.LockDuration;
-
         while (true)
         {
             try
@@ -112,11 +112,8 @@ internal sealed class BackgroundJobService(
 
                 if (await leases.TryRenewAsync(job.Name, running.Token))
                 {
-                    lockedUntil = timeProvider.GetUtcNow() + timings.LockDuration;
                     continue;
                 }
-
-                lost.Value = true;
             }
             catch (OperationCanceledException) when (running.IsCancellationRequested)
             {
@@ -124,17 +121,13 @@ internal sealed class BackgroundJobService(
             }
             catch (Exception exception)
             {
-                // A brief database outage is survivable while the lock still holds.
                 logger.LogWarning(exception, "Renewing the lease of background job {Job} failed", job.Name);
-                lost.Value = timeProvider.GetUtcNow() >= lockedUntil;
             }
 
-            if (lost.Value)
-            {
-                await running.CancelAsync();
+            lost.Value = true;
+            await running.CancelAsync();
 
-                return;
-            }
+            return;
         }
     }
 

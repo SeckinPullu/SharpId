@@ -112,6 +112,30 @@ public sealed class BackgroundJobServiceTests
     }
 
     [Fact]
+    public async Task A_renewal_that_fails_cancels_the_run()
+    {
+        var cancelled = new TaskCompletionSource();
+        var job = new TestJob(TimeSpan.FromHours(1), async token =>
+        {
+            // The database stops answering while the job runs.
+            _repository.FindByIdAsync(Arg.Any<object>(), Arg.Any<CancellationToken>())
+                .Returns<JobLease?>(_ => throw new InvalidOperationException("database down"));
+
+            try
+            {
+                await Task.Delay(Timeout, token);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.SetResult();
+                throw;
+            }
+        });
+
+        await RunUntilAsync(job, () => cancelled.Task.IsCompleted);
+    }
+
+    [Fact]
     public async Task Stopping_during_a_run_gives_the_lease_back_and_keeps_the_job_due()
     {
         var started = new TaskCompletionSource();

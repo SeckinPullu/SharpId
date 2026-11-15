@@ -7,12 +7,6 @@ namespace SharpId.Application.Authorization;
 /// <summary>Decides token endpoint requests: code and refresh token exchanges for users, and client credentials.</summary>
 public sealed class TokenService(IUserRepository users, ILogger<TokenService> logger)
 {
-    /// <summary>Scopes that describe a user, which a client acting for itself cannot request.</summary>
-    private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal)
-    {
-        StandardScopes.OpenId, StandardScopes.Email, StandardScopes.Profile, StandardScopes.Phone, StandardScopes.OfflineAccess,
-    };
-
     /// <summary>Fresh identity claims for a code or refresh token exchange, or null when the user can no longer sign in.</summary>
     public async Task<IReadOnlyList<UserClaim>?> ExchangeForUserAsync(
         Guid userId, string clientId, IReadOnlyCollection<string> scopes, CancellationToken cancellationToken = default)
@@ -35,7 +29,8 @@ public sealed class TokenService(IUserRepository users, ILogger<TokenService> lo
         ArgumentException.ThrowIfNullOrEmpty(clientId);
         ArgumentNullException.ThrowIfNull(scopes);
 
-        var userScopes = scopes.Where(UserScopes.Contains).ToList();
+        // Every standard scope describes a user, which a client acting for itself is not.
+        var userScopes = scopes.Where(StandardScopes.All.Contains).ToList();
 
         if (userScopes.Count > 0)
         {

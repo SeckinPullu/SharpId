@@ -96,7 +96,7 @@ internal sealed class ServerKeyRefresher(
 
         foreach (var purpose in purposes)
         {
-            await repository.AddAsync(ServerKeyMaterial.Generate(purpose, NextGeneration(existing, purpose)), cancellationToken);
+            await repository.AddAsync(ServerKeySchedule.NextKey(existing, purpose), cancellationToken);
         }
 
         try
@@ -110,7 +110,4 @@ internal sealed class ServerKeyRefresher(
             logger.LogInformation("Another replica created the missing server keys first");
         }
     }
-
-    public static int NextGeneration(IEnumerable<ServerKey> keys, ServerKeyPurpose purpose) =>
-        keys.Where(key => key.Purpose == purpose).Select(key => key.Generation).DefaultIfEmpty(0).Max() + 1;
 }

@@ -81,7 +81,7 @@ internal sealed class SigningCertificateValidator(TimeProvider timeProvider) : I
         var failures = new List<string>();
 
         // Incomplete entries are reported by the options' own validation.
-        foreach (var settings in options.SigningCertificates.Where(settings => settings?.Describe() is null))
+        foreach (var settings in options.SigningCertificates.Where(settings => settings?.ValidationError() is null))
         {
             try
             {

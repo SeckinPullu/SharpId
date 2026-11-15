@@ -30,13 +30,6 @@ public sealed class AuthorizationController(
     private const string SignOutButton = "submit.signout";
     private const string AntiforgeryField = "__RequestVerificationToken";
 
-    // Claims re-read from the user at every exchange, so tokens never repeat stale personal data.
-    private static readonly HashSet<string> IdentityClaimTypes = new(StringComparer.Ordinal)
-    {
-        UserClaims.Email, UserClaims.EmailVerified, UserClaims.GivenName, UserClaims.FamilyName,
-        UserClaims.Name, UserClaims.UpdatedAt, UserClaims.PhoneNumber, UserClaims.PhoneNumberVerified,
-    };
-
     [HttpGet("~/connect/authorize")]
     [HttpPost("~/connect/authorize")]
     [IgnoreAntiforgeryToken]
@@ -153,20 +146,14 @@ public sealed class AuthorizationController(
         return SignOut(new AuthenticationProperties { RedirectUri = SessionCookie.LoginPath }, Scheme);
     }
 
-    private IActionResult ExchangeClientCredentials(OpenIddictRequest request)
+    // TokenService already refused user scopes while OpenIddict validated the request.
+    private SignInResult ExchangeClientCredentials(OpenIddictRequest request)
     {
-        var result = tokens.AuthorizeClient(request.ClientId!, [.. request.GetScopes()]);
-
-        if (!result.IsSuccess)
-        {
-            return Forbid(Error(result.Errors[0].Code, result.Errors[0].Message), Scheme);
-        }
-
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
 
         // The client acts for itself, so it is the subject.
         identity.SetClaim(Claims.Subject, request.ClientId);
-        identity.SetScopes(result.Value);
+        identity.SetScopes(request.GetScopes());
         identity.SetDestinations(_ => [Destinations.AccessToken]);
 
         return SignIn(new ClaimsPrincipal(identity), Scheme);
@@ -176,7 +163,7 @@ public sealed class AuthorizationController(
     private static ClaimsPrincipal WithFreshClaims(ClaimsPrincipal principal, IReadOnlyList<UserClaim> claims)
     {
         var identity = new ClaimsIdentity(
-            principal.Claims.Where(claim => !IdentityClaimTypes.Contains(claim.Type)),
+            principal.Claims.Where(claim => !UserClaims.ScopedTypes.Contains(claim.Type)),
             TokenValidationParameters.DefaultAuthenticationType,
             Claims.Name,
             Claims.Role);

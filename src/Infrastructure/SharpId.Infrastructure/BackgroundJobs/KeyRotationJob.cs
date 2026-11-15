@@ -42,7 +42,7 @@ internal sealed class KeyRotationJob(
         {
             if (ServerKeySchedule.NeedsSuccessor(keys, purpose, now))
             {
-                var successor = ServerKeyMaterial.Generate(purpose, ServerKeyRefresher.NextGeneration(keys, purpose));
+                var successor = ServerKeySchedule.NextKey(keys, purpose);
                 await repository.AddAsync(successor, cancellationToken);
                 logger.LogInformation("Created {Purpose} key generation {Generation}", purpose, successor.Generation);
                 changed = true;

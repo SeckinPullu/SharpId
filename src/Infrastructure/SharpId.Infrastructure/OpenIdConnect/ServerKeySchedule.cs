@@ -41,6 +41,10 @@ internal sealed class ServerKeySchedule(TimeSpan retention)
         NewestFirst(keys, purpose).FirstOrDefault() is not { } newest
         || newest.CreatedAt + RotationPeriod - Window(purpose) <= now;
 
+    /// <summary>A new key one generation past the newest of its purpose; replicas creating it together collide on a unique constraint.</summary>
+    public static ServerKey NextKey(IEnumerable<ServerKey> keys, ServerKeyPurpose purpose) =>
+        ServerKeyMaterial.Generate(purpose, keys.Where(key => key.Purpose == purpose).Select(key => key.Generation).DefaultIfEmpty(0).Max() + 1);
+
     /// <summary>Retired keys whose successor has been in use longer than the retention.</summary>
     public IReadOnlyList<ServerKey> Expired(IEnumerable<ServerKey> keys, ServerKeyPurpose purpose, DateTimeOffset now)
     {

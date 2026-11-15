@@ -48,6 +48,7 @@ public static class OpenIdConnectServerRegistration
                 server.AddEventHandler(UseIssuerForDiscovery.Descriptor);
                 server.AddEventHandler(SendEndSessionErrorsToLogin.Descriptor);
                 server.AddEventHandler(LogRefreshTokenReuse.Descriptor);
+                server.AddEventHandler(RejectUserScopesForClientCredentials.Descriptor);
 
                 server.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()

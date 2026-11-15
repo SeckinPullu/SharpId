@@ -45,8 +45,8 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
         await using var host = factory;
         using var browser = factory.CreateBrowser();
         (await RegisterAsync(browser, Email)).Dispose();
-        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit, extraPermissions: Permissions.GrantTypes.RefreshToken);
-        var first = (await RunFlowAsync(browser, "openid offline_access")).GetProperty("refresh_token").GetString()!;
+        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Explicit, extraPermissions: Permissions.GrantTypes.RefreshToken);
+        var first = (await RunFlowAsync(browser, "openid offline_access", approveConsent: true)).GetProperty("refresh_token").GetString()!;
 
         using var rotated = await PostRefreshAsync(browser, ClientId, first);
         var tokens = await ReadJsonAsync(rotated);
@@ -64,8 +64,8 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
         Assert.Equal(HttpStatusCode.BadRequest, revoked.StatusCode);
         Assert.Equal(Errors.InvalidGrant, (await ReadJsonAsync(revoked)).GetProperty("error").GetString());
 
-        // The consent survives, so the legitimate client can start over.
-        Assert.True((await RunFlowAsync(browser, "openid offline_access")).TryGetProperty("refresh_token", out _));
+        // The consent survives, so the legitimate client starts over without the consent page.
+        Assert.True((await RunFlowAsync(browser, "openid offline_access", approveConsent: false)).TryGetProperty("refresh_token", out _));
     }
 
     [Fact]
@@ -76,7 +76,8 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
         using var browser = factory.CreateBrowser();
         (await RegisterAsync(browser, Email)).Dispose();
         await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit, extraPermissions: Permissions.GrantTypes.RefreshToken);
-        var refreshToken = (await RunFlowAsync(browser, "openid profile offline_access")).GetProperty("refresh_token").GetString()!;
+        var original = await RunFlowAsync(browser, "openid profile offline_access");
+        var refreshToken = original.GetProperty("refresh_token").GetString()!;
         await SetNamesAsync(connectionString, "Ada", "Byron");
 
         using var response = await PostRefreshAsync(browser, ClientId, refreshToken);
@@ -84,7 +85,7 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
 
         var idToken = await ValidateAsync(tokens.GetProperty("id_token").GetString()!, await JwksAsync(browser), ClientId);
         Assert.Equal("Ada Byron", idToken.GetClaim("name").Value);
-        Assert.True(idToken.TryGetClaim("auth_time", out _));
+        Assert.Equal(IdToken(original).GetClaim("auth_time").Value, idToken.GetClaim("auth_time").Value);
         Assert.False(idToken.TryGetClaim("email", out _));
         var accessToken = new JsonWebToken(tokens.GetProperty("access_token").GetString()!);
         Assert.DoesNotContain("byron", Base64UrlEncoder.Decode(accessToken.EncodedPayload), StringComparison.OrdinalIgnoreCase);
@@ -160,14 +161,17 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
     }
 
     [Theory]
-    [InlineData(Scopes.Email)]
-    [InlineData(Scopes.OpenId)]
-    public async Task Client_credentials_cannot_request_user_scopes(string scope)
+    [InlineData(Scopes.Email, true)]
+    [InlineData(Scopes.Email, false)]
+    [InlineData(Scopes.Profile, false)]
+    [InlineData(Scopes.OpenId, false)]
+    [InlineData(Scopes.OfflineAccess, false)]
+    public async Task Client_credentials_cannot_request_user_scopes(string scope, bool permitted)
     {
         var (factory, _) = await StartAsync();
         await using var host = factory;
         using var client = factory.CreateBrowser();
-        await CreateWorkerAsync(factory, Permissions.Scopes.Email);
+        await CreateWorkerAsync(factory, permitted ? [Permissions.Prefixes.Scope + scope] : [Permissions.Prefixes.Scope + ApiScope]);
 
         using var response = await PostTokenAsync(client, WorkerId, WorkerSecret, ("grant_type", "client_credentials"), ("scope", scope));
 
@@ -265,32 +269,60 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
         await using var host = factory;
         using var browser = factory.CreateBrowser();
         (await RegisterAsync(browser, Email)).Dispose();
-        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit);
-        var original = IdToken(await RunFlowAsync(browser, "openid"));
+        await CreateClientAsync(factory.Services, ClientId, ConsentTypes.Implicit, extraPermissions: Permissions.GrantTypes.RefreshToken);
+        var originalTokens = await RunFlowAsync(browser, "openid offline_access");
+        var original = IdToken(originalTokens);
 
-        // The first key nears the end of its period: its successor appears in JWKS while the first key still signs.
-        await SetSigningKeyAgeAsync(connectionString, generation: 1, days: 89);
+        // Both keys near the end of their period: the signing successor appears in JWKS while the first key still signs,
+        // and the encryption successor encrypts at once.
+        await SetKeyAgeAsync(connectionString, "Signing", generation: 1, days: 89);
+        await SetKeyAgeAsync(connectionString, "Encryption", generation: 1, days: 90);
         await RunJobAsync(factory, "key-rotation");
         Assert.Equal(2, JwksKeyIds(await JwksAsync(browser)).Count);
         Assert.Equal(original.Kid, IdToken(await RunFlowAsync(browser, "openid")).Kid);
 
-        // Two days later the successor signs, and tokens of the first key still validate.
-        await SetSigningKeyAgeAsync(connectionString, generation: 1, days: 91);
-        await SetSigningKeyAgeAsync(connectionString, generation: 2, days: 3);
+        // Two days later the successor signs, tokens of the first key still validate,
+        // and a refresh token signed and encrypted with the retired keys is still accepted.
+        await SetKeyAgeAsync(connectionString, "Signing", generation: 1, days: 91);
+        await SetKeyAgeAsync(connectionString, "Signing", generation: 2, days: 3);
         await RunJobAsync(factory, "key-rotation");
         var jwks = await JwksAsync(browser);
         var rotated = IdToken(await RunFlowAsync(browser, "openid"));
         Assert.NotEqual(original.Kid, rotated.Kid);
         Assert.Contains(rotated.Kid, JwksKeyIds(jwks));
         await ValidateAsync(original.EncodedToken, jwks, ClientId);
+        using var refreshed = await PostRefreshAsync(browser, ClientId, originalTokens.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.Equal(rotated.Kid, IdToken(await ReadJsonAsync(refreshed)).Kid);
 
         // Once the successor signed longer than the retention, the first key goes.
-        await SetSigningKeyAgeAsync(connectionString, generation: 1, days: 120);
-        await SetSigningKeyAgeAsync(connectionString, generation: 2, days: 20);
+        await SetKeyAgeAsync(connectionString, "Signing", generation: 1, days: 120);
+        await SetKeyAgeAsync(connectionString, "Signing", generation: 2, days: 20);
         await RunJobAsync(factory, "key-rotation");
         Assert.Equal([rotated.Kid], JwksKeyIds(await JwksAsync(browser)));
         Assert.Equal(1, await database.ScalarAsync<int>(
             connectionString, $"SELECT COUNT(*) FROM {database.Quote("ServerKeys")} WHERE {database.Quote("Purpose")} = 'Signing'"));
+    }
+
+    [Fact]
+    public async Task Saving_a_lease_another_replica_changed_meanwhile_raises_a_concurrency_conflict()
+    {
+        var (factory, _) = await StartAsync();
+        await using var host = factory;
+        await using var stale = factory.Services.CreateAsyncScope();
+        var staleLease = await stale.ServiceProvider.GetRequiredService<IRepository<JobLease>>().FindByIdAsync("token-pruning", Cancellation);
+
+        await using (var other = factory.Services.CreateAsyncScope())
+        {
+            var lease = await other.ServiceProvider.GetRequiredService<IRepository<JobLease>>().FindByIdAsync("token-pruning", Cancellation);
+            Assert.True(lease!.TryAcquire("other-replica", lease.NextRunAt, TimeSpan.FromMinutes(5)));
+            await other.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Cancellation);
+        }
+
+        Assert.True(staleLease!.TryAcquire("this-replica", staleLease.NextRunAt, TimeSpan.FromMinutes(5)));
+
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => stale.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Cancellation));
     }
 
     [Fact]
@@ -322,10 +354,21 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
         }
     }
 
-    private async Task<JsonElement> RunFlowAsync(HttpClient browser, string scope)
+    /// <summary>Runs a flow; with <paramref name="approveConsent"/> set, the consent page must appear and is approved.</summary>
+    private async Task<JsonElement> RunFlowAsync(HttpClient browser, string scope, bool approveConsent = false)
     {
         var pkce = NewPkce();
-        using var response = await browser.GetAsync(AuthorizePath(ClientId, scope, pkce), Cancellation);
+        var response = await browser.GetAsync(AuthorizePath(ClientId, scope, pkce), Cancellation);
+
+        if (approveConsent)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var page = await response.Content.ReadAsStringAsync(Cancellation);
+            response.Dispose();
+            response = await SubmitAsync(browser, page, "/connect/authorize", "submit.accept");
+        }
+
+        using var _ = response;
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var code = QueryValue(response.Headers.Location, "code") ?? throw new InvalidOperationException(response.Headers.Location?.ToString());
 
@@ -387,11 +430,11 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
     private static Task RunJobAsync(SharpIdFactory factory, string name) =>
         factory.Services.GetServices<IBackgroundJob>().Single(job => job.Name == name).RunAsync(Cancellation);
 
-    private Task SetSigningKeyAgeAsync(string connectionString, int generation, int days) =>
+    private Task SetKeyAgeAsync(string connectionString, string purpose, int generation, int days) =>
         database.ExecuteAsync(
             connectionString,
             $"UPDATE {database.Quote("ServerKeys")} SET {database.Quote("CreatedAt")} = {database.DaysAgoSql(days)} "
-            + $"WHERE {database.Quote("Purpose")} = 'Signing' AND {database.Quote("Generation")} = {generation}");
+            + $"WHERE {database.Quote("Purpose")} = '{purpose}' AND {database.Quote("Generation")} = {generation}");
 
     private static async Task DeactivateAsync(SharpIdFactory factory)
     {

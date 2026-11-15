@@ -13,7 +13,7 @@ public sealed class KeyOptions : IValidatableObject
     {
         for (var index = 0; index < SigningCertificates.Count; index++)
         {
-            if (SigningCertificates[index]?.Describe() is { } problem)
+            if (SigningCertificates[index]?.ValidationError() is { } problem)
             {
                 yield return new ValidationResult($"SigningCertificates:{index} {problem}", [nameof(SigningCertificates)]);
             }
@@ -35,7 +35,7 @@ public sealed class SigningCertificateOptions
     public bool IsPem => !string.IsNullOrWhiteSpace(CertificatePath);
 
     /// <summary>What is wrong with the combination of settings, or null when it is usable.</summary>
-    public string? Describe()
+    public string? ValidationError()
     {
         var hasPem = IsPem || !string.IsNullOrWhiteSpace(KeyPath);
         var hasPfx = !string.IsNullOrWhiteSpace(PfxPath);
