@@ -32,6 +32,8 @@ docker compose -f docker-compose.dev.yml up -d
 dotnet run --project src/API/SharpId.Api
 ```
 
+To run the server from its Docker image and try the features by hand, follow [docs/manual-testing.md](docs/manual-testing.md).
+
 Build and test:
 
 ```bash

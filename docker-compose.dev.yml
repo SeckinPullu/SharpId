@@ -1,5 +1,22 @@
 # Local development only: these credentials must never reach a shared environment.
 services:
+  # Runs the server from the local image; started only with `--profile app`.
+  sharpid:
+    profiles: ["app"]
+    build: .
+    image: sharpid:dev
+    environment:
+      Database__Provider: PostgreSql
+      Database__ConnectionString: Host=postgres;Port=5432;Database=sharpid;Username=sharpid;Password=sharpid_dev
+      Encryption__MasterSecret: development-only-master-secret-not-for-real-data
+      Server__Issuer: http://localhost:8080
+      Server__RequireHttps: "false"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:17-alpine
     environment:
