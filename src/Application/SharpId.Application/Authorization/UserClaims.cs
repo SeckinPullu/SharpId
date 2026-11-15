@@ -16,6 +16,12 @@ public static class UserClaims
     public const string PhoneNumber = "phone_number";
     public const string PhoneNumberVerified = "phone_number_verified";
 
+    /// <summary>Every claim type <see cref="For"/> can release, so an exchange can replace them all with fresh values.</summary>
+    public static IReadOnlySet<string> ScopedTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Email, EmailVerified, GivenName, FamilyName, Name, UpdatedAt, PhoneNumber, PhoneNumberVerified,
+    };
+
     /// <summary>The claims beyond <c>sub</c> that the scopes release, never meant for access tokens.</summary>
     public static IReadOnlyList<UserClaim> For(User user, IReadOnlyCollection<string> scopes)
     {

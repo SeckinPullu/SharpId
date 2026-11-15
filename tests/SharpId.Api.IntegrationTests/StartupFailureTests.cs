@@ -74,6 +74,18 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["Name must not contain control characters."], With(("Branding__Name", "Acme\tID")));
 
     [Fact]
+    public Task A_refresh_token_lifetime_shorter_than_access_tokens_stops_startup() =>
+        AssertStartupFailsAsync(
+            ["RefreshTokenLifetime must exceed AccessTokenLifetime."],
+            With(("Tokens__AccessTokenLifetime", "02:00:00"), ("Tokens__RefreshTokenLifetime", "01:30:00")));
+
+    [Fact]
+    public Task A_missing_signing_certificate_stops_startup() =>
+        AssertStartupFailsAsync(
+            ["The signing certificate /missing/tls.crt cannot be read"],
+            With(("Keys__SigningCertificates__0__CertificatePath", "/missing/tls.crt"), ("Keys__SigningCertificates__0__KeyPath", "/missing/tls.key")));
+
+    [Fact]
     public Task A_known_network_that_is_not_a_cidr_range_stops_startup() =>
         AssertStartupFailsAsync(["KnownNetworks entry 'proxy' is not a CIDR range"], With(("Proxy__KnownNetworks__0", "proxy")));
 

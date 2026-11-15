@@ -57,6 +57,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Expected failures return `Result<T>`; the API turns them into `ProblemDetails`.
 - JSON routes use `/api/v1/...`. JSON helpers of the login UI, such as `/account/validate-email`, live under `/account`, are unversioned and stay out of Scalar.
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
+- Every write goes through tracked entities and `IUnitOfWork`, without `ExecuteUpdate`, `ExecuteDelete` or raw SQL outside migrations. Concurrent writers are settled by unique constraints or concurrency tokens, which `IUnitOfWork` reports as `UniqueConstraintViolationException` and `ConcurrencyConflictException`. OpenIddict's stores manage their own writes ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 - Repository contracts and `IUnitOfWork` live in `SharpId.Application.Abstractions.Persistence`.
 - Controllers exchange DTOs with Application services and never touch Domain entities.
 - `SharpId.Application` references only Domain, Mapster, FluentValidation and the DI and logging abstractions.
@@ -78,7 +79,11 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
 - Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes. `role` and `aud` arrive with Slice 7.
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
-- Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days. Startup fails outside these ranges.
+- Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days (`Tokens__RefreshTokenLifetime`, 1 hour to 90 days, longer than the access token). Startup fails outside these ranges.
+- Refresh tokens are issued only for the `offline_access` scope and only to clients with the `refresh_token` grant permission, public clients included. `offline_access` goes through consent like any other scope, without requiring `prompt=consent`.
+- Refresh tokens rotate: every use returns a new one, and the lifetime slides without an absolute cap. A reused refresh token is rejected without leeway, and every token of its authorization is revoked; the consent itself stays.
+- Code and refresh token exchanges check that the user still exists and is active, answering `invalid_grant` otherwise, and re-read the user's claims for the new `id_token` while keeping `auth_time`. Ending the browser session leaves refresh tokens untouched.
+- Client Credentials is for confidential clients. The access token's `sub` is the `client_id`; no `id_token` or refresh token is issued, and `openid`, `email`, `profile`, `phone` and `offline_access` are rejected with `invalid_scope`.
 - Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization and asked again only for new scopes or `prompt=consent`.
 - `prompt=login` and `max_age` make the user enter the password again, and the `id_token` always carries `auth_time`. Whoever holds the browser can edit the authorization URL, so clients that need a fresh sign-in check `auth_time`, as OpenID Connect requires.
 - Authorization rejects a client with an unsupported consent type before asking the user to sign in. Authorization and `userinfo` check that the user still exists and is active.
@@ -135,12 +140,24 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 ## Keys
 
 - Signing, encryption and Data Protection keys are generated on first start, encrypted with the master secret, stored in the database and rotated periodically ([ADR-0004](adr/0004-keys-in-database.md)).
-- Signing uses RSA-2048 with RS256 and encryption uses AES-256. The server keys are read from the database once and kept in memory; until then every request except `/health/*` returns 503.
-- A mounted certificate can be supplied through configuration instead.
+- Signing uses RSA-2048 with RS256 and encryption uses AES-256. Each replica reads the server keys at start and again every hour; until the first read every request except `/health/*` returns 503, and a failed later read keeps the keys in memory.
+- Signing and encryption keys are renewed every 90 days. A new signing key appears in JWKS 2 days before it signs, so resource servers caching JWKS learn it first; a new encryption key and the first keys are used at once. Which key is in use follows from the keys' creation times.
+- A retired key is deleted once its successor has been in use for `Tokens__RefreshTokenLifetime` plus a day, since refresh tokens and codes are signed and encrypted with it. Shortening the lifetime therefore invalidates older refresh tokens sooner.
+- When no key is fit for use, for example after a long stop, a new one is created and used at once.
+- Data Protection rotates its own keys every 90 days through the database key store.
+- A mounted certificate can replace the signing key: `Keys__SigningCertificates__N__CertificatePath` and `__KeyPath` (PEM), or `__PfxPath` and `__PfxPassword`. Entry 0 signs and the others are published in JWKS for verification, so operators roll certificates over through the list. Certificates are read at startup only, and a missing, unreadable, non-RSA, shorter than 2048 bits or expired one stops startup.
+- With a certificate, encryption keys stay in the database and keep rotating, while database signing keys are neither used, published nor rotated. Switching between a certificate and database signing keys therefore invalidates tokens signed with the previous one.
 
 ## Background jobs
 
 `BackgroundService`s, with a database lease so one replica runs a job at a time. Jobs: token pruning, key rotation, secret rotation, log retention.
+
+- A `JobLeases` row per job holds `Holder`, `LockedUntil`, `NextRunAt` and a `Version` concurrency token. Each replica checks about once a minute, with jitter, and takes a due, unlocked lease; the replica that loses the race gets a concurrency conflict. A job without a row runs at once.
+- The lock lasts 5 minutes and is renewed every minute while the job runs; a lost lease cancels the run. A finished run is due again after the job's interval, a failed one after 5 minutes, and a replica that stops releases its lease.
+- Time comes from the application clock, and the lock length absorbs clock differences between replicas.
+- Jobs start once the server keys are loaded. Failures are logged as warnings and leave `/health/ready` alone.
+- Intervals are fixed: token pruning hourly, key rotation and log retention daily.
+- Token pruning removes tokens and ad-hoc authorizations that are no longer valid and older than a day, through OpenIddict's managers. Permanent consents stay.
 
 ## Bootstrap and Admin API
 
@@ -169,7 +186,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - Data Protection's warning that keys may be stored unencrypted is dropped, since the key column is encrypted.
 - `Logging__Database__Enabled` defaults to on.
 - An EF migration creates the `Logs` table, and the sink's auto-create stays off to avoid races between replicas.
-- `Logging__RetentionDays` defaults to 30. A background job deletes older rows through a repository.
+- `Logging__RetentionDays` defaults to 30. A daily background job deletes older rows in batches of 1,000 through a repository, also while database logging is off.
 - A failing log write never affects requests; the error goes to the console.
 - Logs contain user IDs only: no personal data, passwords or tokens.
 

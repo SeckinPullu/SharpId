@@ -123,7 +123,9 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
         Assert.Equal(Issuer + ".well-known/jwks", discovery.GetProperty("jwks_uri").GetString());
         Assert.Equal(Issuer + "connect/endsession", discovery.GetProperty("end_session_endpoint").GetString());
         Assert.Equal(["S256"], discovery.GetProperty("code_challenge_methods_supported").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal(["authorization_code"], discovery.GetProperty("grant_types_supported").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(
+            ["authorization_code", "client_credentials", "refresh_token"],
+            discovery.GetProperty("grant_types_supported").EnumerateArray().Select(value => value.GetString()).Order());
         Assert.Equal(
             ["client_secret_basic", "client_secret_post"],
             discovery.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(value => value.GetString()).Order());

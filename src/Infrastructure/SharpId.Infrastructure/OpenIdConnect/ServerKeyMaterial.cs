@@ -15,12 +15,12 @@ internal static class ServerKeyMaterial
 
     public const int FirstGeneration = 1;
 
-    /// <summary>Creates the first generation key for a purpose.</summary>
-    public static ServerKey Generate(ServerKeyPurpose purpose) => purpose switch
+    /// <summary>Creates a new key for a purpose; replicas creating the same generation collide on a unique constraint.</summary>
+    public static ServerKey Generate(ServerKeyPurpose purpose, int generation = FirstGeneration) => purpose switch
     {
-        ServerKeyPurpose.Signing => ServerKey.Create(purpose, FirstGeneration, SigningAlgorithm, GenerateRsa()),
+        ServerKeyPurpose.Signing => ServerKey.Create(purpose, generation, SigningAlgorithm, GenerateRsa()),
         ServerKeyPurpose.Encryption => ServerKey.Create(
-            purpose, FirstGeneration, EncryptionAlgorithm, Convert.ToBase64String(RandomNumberGenerator.GetBytes(AesKeyBytes))),
+            purpose, generation, EncryptionAlgorithm, Convert.ToBase64String(RandomNumberGenerator.GetBytes(AesKeyBytes))),
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Unknown key purpose."),
     };
 

@@ -16,6 +16,10 @@ internal sealed class UnitOfWork(SharpIdDbContext dbContext) : IUnitOfWork
         {
             return await dbContext.SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConcurrencyConflictException("The save would overwrite a change made since the entity was read.", exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception.InnerException))
         {
             throw new UniqueConstraintViolationException("The save would duplicate a unique value.", exception);

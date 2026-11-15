@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using SharpId.Api.Hosting;
 using SharpId.Application;
 using SharpId.Application.Options;
+using SharpId.Infrastructure.BackgroundJobs;
 using SharpId.Infrastructure.Logging;
 using SharpId.Infrastructure.OpenIdConnect;
 using SharpId.Infrastructure.Security;
@@ -33,6 +34,7 @@ internal static class HostingExtensions
             .AddValidatedOptions<RegistrationOptions>(builder.Configuration, RegistrationOptions.SectionName)
             .AddValidatedOptions<PasswordHashingOptions>(builder.Configuration, PasswordHashingOptions.SectionName)
             .AddValidatedOptions<TokenOptions>(builder.Configuration, TokenOptions.SectionName)
+            .AddValidatedOptions<KeyOptions>(builder.Configuration, KeyOptions.SectionName)
             .AddValidatedOptions<BrandingOptions>(builder.Configuration, BrandingOptions.SectionName)
             .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName);
 
@@ -46,6 +48,7 @@ internal static class HostingExtensions
         builder.Services.AddPersistence();
         builder.Services.AddApplication();
         builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores(), Authentication.SessionCookie.LoginPath);
+        builder.Services.AddBackgroundJobs();
         builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);
         builder.Services.AddForwardedHeaders();
