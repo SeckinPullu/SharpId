@@ -48,6 +48,50 @@ public sealed class OptionsValidationTests
     }
 
     [Fact]
+    public void Token_options_default_to_fourteen_day_refresh_tokens() =>
+        Assert.Equal(TimeSpan.FromDays(14), new TokenOptions().RefreshTokenLifetime);
+
+    [Theory]
+    [InlineData("00:59:59")]
+    [InlineData("90.00:00:01")]
+    public void Token_options_reject_a_refresh_token_lifetime_out_of_range(string lifetime) =>
+        AssertInvalid(new TokenOptions { RefreshTokenLifetime = TimeSpan.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture) }, nameof(TokenOptions.RefreshTokenLifetime));
+
+    [Fact]
+    public void Token_options_require_refresh_tokens_to_outlive_access_tokens() =>
+        AssertInvalid(
+            new TokenOptions { AccessTokenLifetime = TimeSpan.FromHours(2), RefreshTokenLifetime = TimeSpan.FromHours(2) },
+            nameof(TokenOptions.RefreshTokenLifetime));
+
+    [Fact]
+    public void Key_options_need_no_certificate() =>
+        Assert.Empty(Validate(new KeyOptions()));
+
+    [Theory]
+    [InlineData("tls.crt", "tls.key", null)]
+    [InlineData(null, null, "signing.pfx")]
+    public void Key_options_accept_pem_files_or_a_pfx_file(string? certificate, string? key, string? pfx)
+    {
+        var options = new KeyOptions();
+        options.SigningCertificates.Add(new SigningCertificateOptions { CertificatePath = certificate, KeyPath = key, PfxPath = pfx });
+
+        Assert.Empty(Validate(options));
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("tls.crt", null, null)]
+    [InlineData(null, "tls.key", null)]
+    [InlineData("tls.crt", "tls.key", "signing.pfx")]
+    public void Key_options_reject_incomplete_or_mixed_certificate_paths(string? certificate, string? key, string? pfx)
+    {
+        var options = new KeyOptions();
+        options.SigningCertificates.Add(new SigningCertificateOptions { CertificatePath = certificate, KeyPath = key, PfxPath = pfx });
+
+        AssertInvalid(options, nameof(KeyOptions.SigningCertificates));
+    }
+
+    [Fact]
     public void Token_options_reject_a_code_lifetime_out_of_range() =>
         AssertInvalid(new TokenOptions { AuthorizationCodeLifetime = TimeSpan.FromHours(1) }, nameof(TokenOptions.AuthorizationCodeLifetime));
 

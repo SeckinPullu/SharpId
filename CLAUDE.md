@@ -28,6 +28,7 @@ Dependencies point inward: `Api -> Infrastructure, Persistence -> Application ->
 - Controllers live in `SharpId.Api/Controllers` and call Application services only.
 - Application services reach data through `IRepository`-derived contracts defined in `SharpId.Application`.
 - Repositories expose materialized results, and `IUnitOfWork` owns saving.
+- Every write goes through tracked entities and `IUnitOfWork`: no `ExecuteUpdate`, `ExecuteDelete` or raw SQL outside migrations. No test enforces this; plans and code follow it, and a rule that seriously hampers development is raised with the owner.
 - Only the places listed under [DbContext access](docs/design.md#dbcontext-access) reach `SharpIdDbContext`.
 - Mapster maps entity to DTO. Writes go through Domain methods.
 - Personal data is encrypted at rest: mark the property with `IsEncrypted("<Entity>.<Property>")` in its EF configuration. That context string is part of the stored ciphertext, so keep it unchanged even when the property is renamed. Logs identify users by ID only.

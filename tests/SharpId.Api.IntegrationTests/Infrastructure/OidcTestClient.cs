@@ -23,7 +23,8 @@ internal static partial class OidcTestClient
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     public static async Task CreateClientAsync(
-        IServiceProvider services, string clientId, string consentType = ConsentTypes.Explicit, string? secret = null)
+        IServiceProvider services, string clientId, string consentType = ConsentTypes.Explicit, string? secret = null,
+        params string[] extraPermissions)
     {
         var descriptor = new OpenIddictApplicationDescriptor
         {
@@ -47,6 +48,7 @@ internal static partial class OidcTestClient
             },
             Requirements = { Requirements.Features.ProofKeyForCodeExchange },
         };
+        descriptor.Permissions.UnionWith(extraPermissions);
 
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>().CreateAsync(descriptor, Cancellation);
@@ -151,6 +153,32 @@ internal static partial class OidcTestClient
 
         return await client.SendAsync(request, Cancellation);
     }
+
+    /// <summary>Posts a token request with the given fields, authenticating a confidential client with client_secret_basic.</summary>
+    public static async Task<HttpResponseMessage> PostTokenAsync(
+        HttpClient client, string clientId, string? secret, params (string Name, string Value)[] fields)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/token");
+
+        if (secret is null)
+        {
+            fields = [.. fields, ("client_id", clientId)];
+        }
+        else
+        {
+            request.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{secret}")));
+        }
+
+        request.Content = new FormUrlEncodedContent(fields.Select(field => KeyValuePair.Create(field.Name, field.Value)));
+
+        return await client.SendAsync(request, Cancellation);
+    }
+
+    public static Task<HttpResponseMessage> PostRefreshAsync(HttpClient client, string clientId, string refreshToken) =>
+        PostTokenAsync(client, clientId, secret: null, ("grant_type", "refresh_token"), ("refresh_token", refreshToken));
+
+    public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancellation)).RootElement.Clone();
 
     public static async Task<string> JwksAsync(HttpClient client) => await client.GetStringAsync("/.well-known/jwks", Cancellation);
 

@@ -17,15 +17,25 @@ using AuthorizationRequest = SharpId.Application.Authorization.AuthorizationRequ
 
 namespace SharpId.Api.Controllers;
 
-/// <summary>The OpenID Connect endpoints that need the login UI; OpenIddict serves the others itself.</summary>
+/// <summary>The OpenID Connect endpoints SharpId decides on; OpenIddict serves discovery and JWKS itself.</summary>
 [ApiExplorerSettings(IgnoreApi = true)]
-public sealed class AuthorizationController(AuthorizationService authorization, ILogger<AuthorizationController> logger) : Controller
+public sealed class AuthorizationController(
+    AuthorizationService authorization,
+    TokenService tokens,
+    ILogger<AuthorizationController> logger) : Controller
 {
     private const string Scheme = OpenIddictServerAspNetCoreDefaults.AuthenticationScheme;
     private const string AcceptButton = "submit.accept";
     private const string DenyButton = "submit.deny";
     private const string SignOutButton = "submit.signout";
     private const string AntiforgeryField = "__RequestVerificationToken";
+
+    // Claims re-read from the user at every exchange, so tokens never repeat stale personal data.
+    private static readonly HashSet<string> IdentityClaimTypes = new(StringComparer.Ordinal)
+    {
+        UserClaims.Email, UserClaims.EmailVerified, UserClaims.GivenName, UserClaims.FamilyName,
+        UserClaims.Name, UserClaims.UpdatedAt, UserClaims.PhoneNumber, UserClaims.PhoneNumberVerified,
+    };
 
     [HttpGet("~/connect/authorize")]
     [HttpPost("~/connect/authorize")]
@@ -58,6 +68,39 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
 
         // OpenIddict answers access_denied to the client.
         return Forbid(Scheme);
+    }
+
+    [HttpPost("~/connect/token")]
+    [IgnoreAntiforgeryToken]
+    [Produces("application/json")]
+    public async Task<IActionResult> Exchange(CancellationToken cancellationToken)
+    {
+        var request = HttpContext.GetOpenIddictServerRequest()
+            ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+
+        if (request.IsClientCredentialsGrantType())
+        {
+            return ExchangeClientCredentials(request);
+        }
+
+        if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
+        {
+            throw new InvalidOperationException($"The grant type {request.GrantType} is not enabled.");
+        }
+
+        // OpenIddict already validated the code or refresh token; its principal carries the grant.
+        var principal = (await HttpContext.AuthenticateAsync(Scheme)).Principal
+            ?? throw new InvalidOperationException("The token principal cannot be retrieved.");
+        var claims = SubjectIdentifier.Parse(principal.GetClaim(Claims.Subject)) is { } userId
+            ? await tokens.ExchangeForUserAsync(userId, request.ClientId!, [.. principal.GetScopes()], cancellationToken)
+            : null;
+
+        if (claims is null)
+        {
+            return Forbid(Error(TokenErrors.InvalidGrant, "The grant belongs to a user who can no longer sign in."), Scheme);
+        }
+
+        return SignIn(WithFreshClaims(principal, claims), Scheme);
     }
 
     [Authorize(AuthenticationSchemes = Scheme)]
@@ -110,6 +153,39 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
         return SignOut(new AuthenticationProperties { RedirectUri = SessionCookie.LoginPath }, Scheme);
     }
 
+    private IActionResult ExchangeClientCredentials(OpenIddictRequest request)
+    {
+        var result = tokens.AuthorizeClient(request.ClientId!, [.. request.GetScopes()]);
+
+        if (!result.IsSuccess)
+        {
+            return Forbid(Error(result.Errors[0].Code, result.Errors[0].Message), Scheme);
+        }
+
+        var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
+
+        // The client acts for itself, so it is the subject.
+        identity.SetClaim(Claims.Subject, request.ClientId);
+        identity.SetScopes(result.Value);
+        identity.SetDestinations(_ => [Destinations.AccessToken]);
+
+        return SignIn(new ClaimsPrincipal(identity), Scheme);
+    }
+
+    // Keeps the grant, its scopes, authorization and auth_time, and replaces the personal data with what the user has now.
+    private static ClaimsPrincipal WithFreshClaims(ClaimsPrincipal principal, IReadOnlyList<UserClaim> claims)
+    {
+        var identity = new ClaimsIdentity(
+            principal.Claims.Where(claim => !IdentityClaimTypes.Contains(claim.Type)),
+            TokenValidationParameters.DefaultAuthenticationType,
+            Claims.Name,
+            Claims.Role);
+
+        AddIdentityClaims(identity, claims);
+
+        return new ClaimsPrincipal(identity);
+    }
+
     private async Task<AuthorizationRequest> ReadRequestAsync()
     {
         var request = HttpContext.GetOpenIddictServerRequest()
@@ -160,11 +236,6 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
             identity.SetClaim(Claims.AuthenticationTime, authenticatedAt.ToUnixTimeSeconds());
         }
 
-        foreach (var claim in grant.IdentityClaims)
-        {
-            identity.AddClaim(new Claim(claim.Type, claim.Value, Typed(claim).ClaimValueType));
-        }
-
         identity.SetScopes(grant.Scopes);
 
         if (grant.ConsentId is not null)
@@ -172,12 +243,22 @@ public sealed class AuthorizationController(AuthorizationService authorization, 
             identity.SetAuthorizationId(grant.ConsentId);
         }
 
+        AddIdentityClaims(identity, grant.IdentityClaims);
+
+        return new ClaimsPrincipal(identity);
+    }
+
+    private static void AddIdentityClaims(ClaimsIdentity identity, IReadOnlyList<UserClaim> claims)
+    {
+        foreach (var claim in claims)
+        {
+            identity.AddClaim(new Claim(claim.Type, claim.Value, Typed(claim).ClaimValueType));
+        }
+
         // Access tokens carry sub and the scopes only; personal data reaches the id_token alone.
         identity.SetDestinations(claim => claim.Type == Claims.Subject
             ? [Destinations.AccessToken, Destinations.IdentityToken]
             : [Destinations.IdentityToken]);
-
-        return new ClaimsPrincipal(identity);
     }
 
     // After signing in, coming back with prompt=login or max_age would ask for the password forever.

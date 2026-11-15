@@ -17,6 +17,7 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<SignInRequest>, SignInRequestValidator>();
         services.AddScoped<UserService>();
         services.AddScoped<AuthorizationService>();
+        services.AddScoped<TokenService>();
         services.TryAddSingleton(TimeProvider.System);
 
         return services;

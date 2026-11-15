@@ -28,6 +28,10 @@ _Avoid_: PII, sensitive fields
 The configured root value that all encryption and blind index keys derive from.
 _Avoid_: Encryption key, password
 
+**Server key**:
+A signing or encryption key the OpenID Connect server keeps in the database, encrypted with the master secret.
+_Avoid_: Certificate, JWK
+
 **Blind index**:
 A keyed hash of a personal data value that allows exact-match lookup without decryption.
 _Avoid_: Email hash, search hash

@@ -34,8 +34,10 @@ public static class OpenIdConnectServerRegistration
                     .SetEndSessionEndpointUris(EndSessionPath)
                     .SetJsonWebKeySetEndpointUris(JwksPath);
 
-                // Implicit, hybrid and password flows stay off; refresh tokens and client credentials arrive in Slice 6.
+                // Implicit, hybrid and password flows stay off. Refresh tokens roll: every use returns a new one.
                 server.AllowAuthorizationCodeFlow().RequireProofKeyForCodeExchange();
+                server.AllowRefreshTokenFlow();
+                server.AllowClientCredentialsFlow();
                 server.RegisterScopes([.. StandardScopes.All]);
                 server.RegisterClaims(
                     Claims.Subject, Claims.Email, Claims.EmailVerified, Claims.GivenName, Claims.FamilyName,
@@ -45,15 +47,20 @@ public static class OpenIdConnectServerRegistration
                 server.DisableAccessTokenEncryption();
                 server.AddEventHandler(UseIssuerForDiscovery.Descriptor);
                 server.AddEventHandler(SendEndSessionErrorsToLogin.Descriptor);
+                server.AddEventHandler(LogRefreshTokenReuse.Descriptor);
 
                 server.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
+                    .EnableTokenEndpointPassthrough()
                     .EnableUserInfoEndpointPassthrough()
                     .EnableEndSessionEndpointPassthrough();
             });
 
         services.AddSingleton(new SendEndSessionErrorsToLogin(loginPath));
         services.AddSingleton<ServerKeyRing>();
+        services.AddSingleton<SigningCertificates>();
+        services.AddSingleton<IValidateOptions<KeyOptions>, SigningCertificateValidator>();
+        services.AddSingleton<ServerKeyRefresher>();
         services.AddHostedService<ServerKeyLoader>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, ServerOptionsSetup>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerAspNetCoreOptions>, TransportSecuritySetup>();
@@ -66,7 +73,7 @@ public static class OpenIdConnectServerRegistration
     public static IHealthChecksBuilder AddServerKeysCheck(this IHealthChecksBuilder builder, params string[] tags) =>
         builder.AddCheck<ServerKeysHealthCheck>("server-keys", tags: tags);
 
-    /// <summary>Applies SharpId's settings and keys; it first runs once the key ring is loaded.</summary>
+    /// <summary>Applies SharpId's settings and keys; it runs once the key ring is loaded and again after every key change.</summary>
     private sealed class ServerOptionsSetup(
         IOptions<ServerOptions> server,
         IOptions<TokenOptions> tokens,
@@ -78,10 +85,16 @@ public static class OpenIdConnectServerRegistration
             options.AuthorizationCodeLifetime = tokens.Value.AuthorizationCodeLifetime;
             options.AccessTokenLifetime = tokens.Value.AccessTokenLifetime;
             options.IdentityTokenLifetime = tokens.Value.AccessTokenLifetime;
+            options.RefreshTokenLifetime = tokens.Value.RefreshTokenLifetime;
+
+            // Null rejects every reuse; OpenIddict then revokes the tokens of the authorization.
+            options.RefreshTokenReuseLeeway = null;
             options.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain);
             options.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt);
-            options.SigningCredentials.Add(ring.SigningCredentials);
-            options.EncryptionCredentials.Add(ring.EncryptingCredentials);
+            // OpenIddict signs and encrypts with the first credential. Its sort ranks all RSA keys, and all AES keys, equal,
+            // and an insertion sort over this handful of keys keeps the ring's order; the rotation tests check it.
+            options.SigningCredentials.AddRange(ring.SigningCredentials);
+            options.EncryptionCredentials.AddRange(ring.EncryptingCredentials);
         }
     }
 

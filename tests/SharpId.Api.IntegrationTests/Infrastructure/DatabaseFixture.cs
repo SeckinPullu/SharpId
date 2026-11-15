@@ -67,6 +67,9 @@ public abstract class DatabaseFixture(IDatabaseContainer container) : IAsyncLife
 
     public abstract string UnixSecondsSql(string column);
 
+    /// <summary>A SQL expression for the database's current time minus <paramref name="days"/> days.</summary>
+    public abstract string DaysAgoSql(int days);
+
     protected abstract DbConnection CreateConnection(string connectionString);
 
     protected abstract string WithDatabase(string connectionString, string database);
@@ -83,6 +86,8 @@ public sealed class PostgreSqlFixture() : DatabaseFixture(new PostgreSqlBuilder(
     public override string Quote(string identifier) => $"\"{identifier}\"";
 
     public override string UnixSecondsSql(string column) => $"EXTRACT(EPOCH FROM {Quote(column)})::bigint";
+
+    public override string DaysAgoSql(int days) => $"now() - interval '{days} days'";
 
     public override DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder builder, string connectionString) =>
         builder.UseNpgsql(connectionString);
@@ -103,6 +108,8 @@ public sealed class SqlServerFixture() : DatabaseFixture(new MsSqlBuilder("mcr.m
 
     public override string UnixSecondsSql(string column) =>
         $"DATEDIFF_BIG(SECOND, '1970-01-01T00:00:00+00:00', {Quote(column)})";
+
+    public override string DaysAgoSql(int days) => $"DATEADD(day, -{days}, SYSDATETIMEOFFSET())";
 
     public override DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder builder, string connectionString) =>
         builder.UseSqlServer(connectionString);
