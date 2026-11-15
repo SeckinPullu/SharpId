@@ -1,0 +1,9 @@
+# Local development only: signs with a mounted certificate instead of the database signing keys.
+# Create dev/certs/signing.crt and signing.key first; the manual test guide shows how.
+services:
+  sharpid:
+    environment:
+      Keys__SigningCertificates__0__CertificatePath: /certs/signing.crt
+      Keys__SigningCertificates__0__KeyPath: /certs/signing.key
+    volumes:
+      - ./dev/certs:/certs:ro
