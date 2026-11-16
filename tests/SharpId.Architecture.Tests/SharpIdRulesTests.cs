@@ -42,6 +42,18 @@ public sealed class SharpIdRulesTests
         Assert.DoesNotContain("SharpId.Api.Controllers.CleanController", SharpIdRules.MisplacedControllers(Fixtures));
 
     [Fact]
+    public void Controller_placement_rule_accepts_a_controller_in_a_child_namespace() =>
+        Assert.DoesNotContain("SharpId.Api.Controllers.Admin.PlacedAdminController", SharpIdRules.MisplacedControllers(Fixtures));
+
+    [Fact]
+    public void Admin_controller_rule_detects_a_controller_without_the_admin_base() =>
+        Assert.Contains("SharpId.Api.Controllers.Admin.RogueAdminController", SharpIdRules.AdminControllersWithoutAdminBase(Fixtures));
+
+    [Fact]
+    public void Admin_controller_rule_accepts_a_controller_with_the_admin_base() =>
+        Assert.DoesNotContain("SharpId.Api.Controllers.Admin.PlacedAdminController", SharpIdRules.AdminControllersWithoutAdminBase(Fixtures));
+
+    [Fact]
     public void Persistence_DbContext_rule_detects_a_helper() =>
         Assert.Contains("SharpId.Persistence.Helpers.DbContextConsumer", SharpIdRules.DbContextUsersInPersistence(Fixtures));
 

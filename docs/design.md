@@ -6,7 +6,7 @@ Approved v1 design. Changing anything here needs the owner's confirmation.
 
 - A standalone OpenID Connect server. Pull the image, set the required configuration, use it.
 - One deployment holds one user pool and any number of clients. Multi-tenancy is out of scope.
-- v1 includes register, login, logout, email confirmation, password reset, lockout, roles and claims, TOTP MFA and a JSON Admin API.
+- v1 includes register, login, logout, email confirmation, password reset, lockout, roles, TOTP MFA and a JSON Admin API.
 - v1 excludes external login, SMS verification, an admin UI, OpenTelemetry, a database audit log, a Helm chart and non-database log sinks such as Graylog.
 
 ### Required configuration
@@ -59,6 +59,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
 - Every write goes through tracked entities and `IUnitOfWork`, without `ExecuteUpdate`, `ExecuteDelete` or raw SQL outside migrations. Concurrent writers are settled by unique constraints or concurrency tokens, which `IUnitOfWork` reports as `UniqueConstraintViolationException` and `ConcurrencyConflictException`. OpenIddict's stores manage their own writes ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 - Repository contracts and `IUnitOfWork` live in `SharpId.Application.Abstractions.Persistence`.
+- Clients, scopes and consents live in OpenIddict's stores, which Application reaches through `IClientDirectory`, `IClientRegistry`, `IScopeRegistry` and `IConsentStore` in `SharpId.Application.Abstractions.Authorization` ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 - Controllers exchange DTOs with Application services and never touch Domain entities.
 - `SharpId.Application` references only Domain, Mapster, FluentValidation and the DI and logging abstractions.
 
@@ -77,7 +78,8 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Authorization Code with mandatory PKCE (`S256` only), refresh token rotation, Client Credentials, discovery, `userinfo` and `id_token`. Implicit and Password grants stay disabled, and v1 has no introspection or revocation endpoint.
 - Endpoints: `/connect/authorize`, `/connect/token`, `/connect/userinfo`, `/connect/endsession`, `/.well-known/openid-configuration` and `/.well-known/jwks`.
 - Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
-- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes. `role` and `aud` arrive with Slice 7.
+- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes, left out when those scopes have none. `aud` arrives with Slice 7 and `role` with Slice 7b.
+- `role` lists the user's roles in the access token only, never in the `id_token` or `userinfo`, and code and refresh exchanges read it again. Client Credentials tokens carry no `role`.
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
 - Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days (`Tokens__RefreshTokenLifetime`, 1 hour to 90 days, longer than the access token). Startup fails outside these ranges.
 - Refresh tokens are issued only for the `offline_access` scope and only to clients with the `refresh_token` grant permission, public clients included. `offline_access` goes through consent like any other scope, without requiring `prompt=consent`.
@@ -161,10 +163,56 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 ## Bootstrap and Admin API
 
-- The Admin API manages clients, scopes, users and roles and requires the `sharpid.admin` scope.
-- `Bootstrap__AdminClientSecret` creates the `sharpid-admin` Client Credentials client on first start. Without it the Admin API is disabled and everything else runs.
-- `Bootstrap__Clients__N__...` declares clients that are created when missing and left untouched when present.
-- `ApiDocs__Enabled` controls Scalar: on in Development, off in Production. Scalar lists JSON APIs only.
+- The Admin API manages clients, scopes, users and roles under `/api/v1`. It requires an access token with `aud` `sharpid` and the `sharpid.admin` scope, checked by OpenIddict's validation against the local server. Its routes skip antiforgery, since they take bearer tokens and no cookie.
+- Admin controllers live in `SharpId.Api.Controllers.Admin` and derive from `AdminControllerBase`, which carries the policy; a convention puts their routes under `/api/v1`. An architecture rule enforces the base class, and the 404 gate recognises admin endpoints by their controller.
+- Every write is logged at `Information` with the caller's `client_id`, the operation and the target's ID.
+
+### Bootstrap
+
+- A bootstrap service runs after migrations and before the server keys load, so `/health/ready` waits for it. Every declaration is checked before anything is written. A unique constraint violation or concurrency conflict from a replica bootstrapping at the same time counts as already present, so a conflict reruns the bootstrap once; any other failure stops startup.
+- `Bootstrap__AdminClientSecret` creates the `sharpid-admin` Client Credentials client when missing and resets its secret when it differs, so changing the setting rotates the secret. Without it the `/api/v1` routes return 404, everything else runs and an existing `sharpid-admin` client stays. A replica that restarts with the old secret during a rolling deploy writes it back, so finish the deploy before relying on the new one.
+- `Bootstrap__Clients__N__...` declares clients with the Admin API's client fields plus `ClientSecret`. `Bootstrap__Scopes__N__Name`, `__DisplayName`, `__Description` and `__Resources__N` declare scopes. Both are created when missing and left untouched when present, which is logged. An invalid declaration stops startup.
+- Configured secrets are at least 32 characters.
+
+### Reserved names
+
+- `sharpid.admin` is built in like the OpenID Connect scopes, has the resource `sharpid`, is granted only to `sharpid-admin` and is rejected with `invalid_scope` in the Authorization Code flow. The Admin API cannot grant it to another client, nor change or delete it or `sharpid-admin`.
+- Scope names starting with `sharpid.`, the resource `sharpid` and the client ID `sharpid-admin` are reserved.
+
+### Clients
+
+- A client has `clientId`, `displayName`, `type` (`Public` or `Confidential`), `consentType`, `grantTypes` (`authorization_code`, `refresh_token`, `client_credentials`), `scopes`, `redirectUris` and `postLogoutRedirectUris`. The server maps them to OpenIddict permissions and requires PKCE with `authorization_code`.
+- `clientId` matches `^[a-z0-9][a-z0-9._-]{0,99}$`. `clientId` and `type` never change after creation.
+- The server generates a 32-byte secret for a confidential client and returns it once: at creation, and from `POST /api/v1/clients/{id}/secret`, which rotates it.
+- `client_credentials` needs a confidential client, and a public client has no secret. `authorization_code` needs a redirect URI, and `refresh_token` needs `authorization_code`. A client with `client_credentials` alone cannot have `openid`, `email`, `profile`, `phone` or `offline_access`. Every scope must exist.
+- Redirect and post-logout URIs are absolute, have no fragment, and use `https`, `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`) or a private-use scheme containing a dot (RFC 8252). Other `http` URIs need `Server__RequireHttps` off.
+- Endpoints: list, get, create, `PUT` as a full replacement, and delete. Deleting a client deletes its authorizations and tokens.
+
+### Scopes
+
+- A scope has `name`, `displayName`, `description` and `resources`. Names and resources match `^[a-z0-9][a-z0-9._:-]{0,99}$`.
+- The list includes the built-in `openid`, `email`, `profile`, `phone`, `offline_access` and `sharpid.admin`, marked `builtIn`, which cannot change.
+- Deleting a scope a client uses returns 409 with those clients' IDs.
+
+### Users and roles
+
+- A user is created with email, an optional password, first name, last name and phone; without a password the user cannot sign in. `PUT` changes profile and email, `POST .../password` sets a password, `.../activate` and `.../deactivate` toggle the user, and delete removes the user with their authorizations and tokens. Passwords follow the registration rules.
+- New users and changed emails are always unconfirmed, and the Admin API cannot mark an email confirmed.
+- Setting a password or deactivating revokes no tokens: exchanges and `userinfo` already reject inactive users, and Slice 9 decides whether a new password ends sessions.
+- Users are listed in `Id` order and filtered by exact email through the blind index (`?email=`) or by role (`?role=`).
+- A role has a `name`, unique ignoring case and matching `^[a-z0-9][a-z0-9._:-]{0,63}$`, and a `description`. The name never changes. Role names are not personal data and are stored in plain text. Users hold roles through a `UserRoles` table.
+- Deleting a role removes it from every user; access tokens already issued keep it until they expire.
+- Endpoints: `/api/v1/roles` (list, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles`, and idempotent `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`.
+
+### Conventions
+
+- Lists take `offset` and `limit` (default 50, at most 200) and return `{ items, total }`.
+- Failures are RFC 9457 `ProblemDetails` with an `errors` extension of `code`, `message` and `field`: 400 for validation, 404 when not found, 409 for unique or concurrency conflicts, 401 without a valid token and 403 without the scope. An unexpected error returns a generic 500 with `traceId`. Failures the framework writes, such as 401, 403 and 500, carry one `errors` entry too.
+- There are no ETags, so `PUT` is last write wins.
+
+### API docs
+
+- `ApiDocs__Enabled` serves `/openapi/v1.json` through `Microsoft.AspNetCore.OpenApi` and Scalar at `/scalar`. It defaults to on in Development and off elsewhere, where both return 404. Scalar lists JSON APIs only and declares a bearer scheme.
 
 ## Email
 
@@ -222,7 +270,8 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 | 4 | Users | `User`, register, login, logout, Razor UI, password hasher |
 | 5 | OIDC core | Authorization Code with PKCE, consent, `userinfo`, keys in database |
 | 6 | Token lifecycle | Refresh rotation, Client Credentials, lease, token pruning, key rotation, mounted certificate, log retention |
-| 7 | Admin API | `sharpid-admin`, declared clients, management endpoints, Scalar |
+| 7 | Admin API | `sharpid-admin`, declared clients and scopes, Admin API authentication, client and scope endpoints, `aud`, `ProblemDetails`, Scalar |
+| 7b | Users and roles | `Role`, user and role endpoints, `role` claim |
 | 8 | Cache | `ICacheService`, Memory, Redis |
 | 9 | Email | SMTP, email confirmation, password reset |
 | 10 | Hardening | Lockout, rate limiting, TOTP MFA, recovery codes |

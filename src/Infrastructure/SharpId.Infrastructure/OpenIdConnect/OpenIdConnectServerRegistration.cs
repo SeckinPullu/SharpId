@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenIddict.Server;
 using OpenIddict.Server.AspNetCore;
+using OpenIddict.Validation.AspNetCore;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Authorization;
 using SharpId.Application.Options;
@@ -38,7 +39,7 @@ public static class OpenIdConnectServerRegistration
                 server.AllowAuthorizationCodeFlow().RequireProofKeyForCodeExchange();
                 server.AllowRefreshTokenFlow();
                 server.AllowClientCredentialsFlow();
-                server.RegisterScopes([.. StandardScopes.All]);
+                server.RegisterScopes([.. StandardScopes.All, AdminApi.Scope]);
                 server.RegisterClaims(
                     Claims.Subject, Claims.Email, Claims.EmailVerified, Claims.GivenName, Claims.FamilyName,
                     Claims.Name, Claims.UpdatedAt, Claims.PhoneNumber, Claims.PhoneNumberVerified, Claims.AuthenticationTime);
@@ -49,12 +50,21 @@ public static class OpenIdConnectServerRegistration
                 server.AddEventHandler(SendEndSessionErrorsToLogin.Descriptor);
                 server.AddEventHandler(LogRefreshTokenReuse.Descriptor);
                 server.AddEventHandler(RejectUserScopesForClientCredentials.Descriptor);
+                server.AddEventHandler(RejectAdminScopeForUsers.Descriptor);
+                server.AddEventHandler(AttachResourcesFromScopes.Descriptor);
 
                 server.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
                     .EnableTokenEndpointPassthrough()
                     .EnableUserInfoEndpointPassthrough()
                     .EnableEndSessionEndpointPassthrough();
+            })
+            // The Admin API validates access tokens with the server's own keys, so it accepts only tokens issued for it.
+            .AddValidation(validation =>
+            {
+                validation.UseLocalServer();
+                validation.AddAudiences(AdminApi.Resource);
+                validation.UseAspNetCore();
             });
 
         services.AddSingleton(new SendEndSessionErrorsToLogin(loginPath));
@@ -67,9 +77,14 @@ public static class OpenIdConnectServerRegistration
         services.AddSingleton<IConfigureOptions<OpenIddictServerAspNetCoreOptions>, TransportSecuritySetup>();
         services.AddScoped<IClientDirectory, OpenIddictClientDirectory>();
         services.AddScoped<IConsentStore, OpenIddictConsentStore>();
+        services.AddScoped<IClientRegistry, OpenIddictClientRegistry>();
+        services.AddScoped<IScopeRegistry, OpenIddictScopeRegistry>();
 
         return services;
     }
+
+    /// <summary>The authentication scheme of bearer tokens for the Admin API.</summary>
+    public static string ValidationScheme => OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
 
     public static IHealthChecksBuilder AddServerKeysCheck(this IHealthChecksBuilder builder, params string[] tags) =>
         builder.AddCheck<ServerKeysHealthCheck>("server-keys", tags: tags);

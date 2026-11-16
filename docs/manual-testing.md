@@ -2,7 +2,7 @@
 
 Runs SharpId from its Docker image against PostgreSQL and walks through the features delivered so far. Everything here is for local development only.
 
-Requires Docker, the .NET 10 SDK (for the client seeder) and Python 3 on the path as `python` (for the test client); where `python` is missing or Python 2, run the commands with `python3`.
+Requires Docker and Python 3 on the path as `python` (for the test client); where `python` is missing or Python 2, run the commands with `python3`.
 
 ## Start the stack
 
@@ -24,18 +24,15 @@ The server listens on `http://localhost:8080` with `Server__RequireHttps` off. I
 docker compose -f docker-compose.dev.yml logs -f sharpid
 ```
 
-## Register the test clients
+## Test clients
 
-The Admin API arrives in slice 7, so a seeder writes two clients straight to the database. Running it again recreates them and drops their tokens.
-
-```bash
-dotnet run dev/SeedClients.cs
-```
+`docker-compose.dev.yml` declares the test clients and the `orders.read` scope (resource `orders-api`) through `Bootstrap__...` settings, so the first start creates them. Later starts leave them as they are, which keeps changes made through the Admin API. A database created before slice 7 holds older copies of these clients; reset it (see the end of this guide) to get the declared ones.
 
 | Client | Type | Used for |
 |---|---|---|
 | `sharpid-web` | Public, PKCE, explicit consent | Authorization Code, refresh tokens, end session. Redirects to `http://localhost:5555/callback` |
-| `sharpid-service` | Confidential, secret `sharpid-service-dev-secret` | Client Credentials |
+| `sharpid-service` | Confidential, secret `sharpid-service-dev-secret-not-for-real-use` | Client Credentials with `orders.read` |
+| `sharpid-admin` | Confidential, secret `sharpid-admin-dev-secret-not-for-real-use` | The Admin API |
 
 ## The test client
 
@@ -54,6 +51,9 @@ dotnet run dev/SeedClients.cs
 | `python dev/oidc.py service` | Client Credentials |
 | `python dev/oidc.py service --scope email` | Client Credentials asking for a user scope |
 | `python dev/oidc.py service --secret wrong` | Client Credentials with a wrong secret |
+| `python dev/oidc.py service --scope orders.read` | Client Credentials for an API scope |
+| `python dev/oidc.py admin` | Gets an admin token and prints it |
+| `python dev/oidc.py admin GET /api/v1/clients` | Calls the Admin API with an admin token; add a JSON body after the path for `POST` and `PUT` |
 
 ## Scenarios
 
@@ -79,6 +79,23 @@ dotnet run dev/SeedClients.cs
 1. `service` returns an access token whose `sub` is `sharpid-service`, with no `id_token` or refresh token.
 2. `service --scope email` returns `invalid_scope`.
 3. `service --secret wrong` returns `invalid_client`.
+
+4. `service --scope orders.read` returns an access token whose `aud` is `orders-api`; tokens without a scope that has resources carry no `aud`.
+
+### Admin API
+
+1. `admin GET /api/v1/clients` lists `sharpid-admin`, `sharpid-web` and `sharpid-service`; `admin GET /api/v1/scopes` lists the built-in scopes first.
+2. Create a scope and a client that uses it; the response shows the generated secret once:
+
+   ```bash
+   python dev/oidc.py admin POST /api/v1/scopes '{"name": "invoices.read", "resources": ["invoices-api"]}'
+   python dev/oidc.py admin POST /api/v1/clients '{"clientId": "invoices-worker", "type": "Confidential", "grantTypes": ["client_credentials"], "scopes": ["invoices.read"]}'
+   ```
+
+3. `admin DELETE /api/v1/scopes/invoices.read` answers 409 naming `invoices-worker`; delete the client first, then the scope.
+4. `admin POST /api/v1/clients/sharpid-service/secret` rotates the service secret, after which `service` returns `invalid_client`. Reset the stack to get the declared secret back.
+5. Without a token, `curl -i http://localhost:8080/api/v1/clients` answers 401 with problem details.
+6. Scalar lists the Admin API at `http://localhost:8080/scalar`; paste the token from `admin` as the bearer token to try requests.
 
 ### Logout
 

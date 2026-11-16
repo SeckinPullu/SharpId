@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using OpenIddict.Server;
+using OpenIddict.Validation;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.OpenIdConnect;
@@ -65,6 +66,7 @@ public sealed class ServerKeyLoaderTests
             _ring,
             new SigningCertificates(Options.Create(new KeyOptions()), TimeProvider.System),
             new OptionsCache<OpenIddictServerOptions>(),
+            new OptionsCache<OpenIddictValidationOptions>(),
             TimeProvider.System,
             NullLogger<ServerKeyRefresher>.Instance);
 

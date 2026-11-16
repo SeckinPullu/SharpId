@@ -11,6 +11,31 @@ services:
       Encryption__MasterSecret: development-only-master-secret-not-for-real-data
       Server__Issuer: http://localhost:8080
       Server__RequireHttps: "false"
+      ApiDocs__Enabled: "true"
+      Bootstrap__AdminClientSecret: sharpid-admin-dev-secret-not-for-real-use
+      # The clients and the scope the manual test guide uses, created on the first start.
+      Bootstrap__Scopes__0__Name: orders.read
+      Bootstrap__Scopes__0__DisplayName: Read orders
+      Bootstrap__Scopes__0__Resources__0: orders-api
+      Bootstrap__Clients__0__ClientId: sharpid-web
+      Bootstrap__Clients__0__DisplayName: SharpId Test Web
+      Bootstrap__Clients__0__Type: Public
+      Bootstrap__Clients__0__GrantTypes__0: authorization_code
+      Bootstrap__Clients__0__GrantTypes__1: refresh_token
+      Bootstrap__Clients__0__Scopes__0: openid
+      Bootstrap__Clients__0__Scopes__1: profile
+      Bootstrap__Clients__0__Scopes__2: email
+      Bootstrap__Clients__0__Scopes__3: phone
+      Bootstrap__Clients__0__Scopes__4: offline_access
+      Bootstrap__Clients__0__Scopes__5: orders.read
+      Bootstrap__Clients__0__RedirectUris__0: http://localhost:5555/callback
+      Bootstrap__Clients__0__PostLogoutRedirectUris__0: http://localhost:5555/signed-out
+      Bootstrap__Clients__1__ClientId: sharpid-service
+      Bootstrap__Clients__1__DisplayName: SharpId Test Service
+      Bootstrap__Clients__1__Type: Confidential
+      Bootstrap__Clients__1__ClientSecret: sharpid-service-dev-secret-not-for-real-use
+      Bootstrap__Clients__1__GrantTypes__0: client_credentials
+      Bootstrap__Clients__1__Scopes__0: orders.read
     ports:
       - "8080:8080"
     depends_on:

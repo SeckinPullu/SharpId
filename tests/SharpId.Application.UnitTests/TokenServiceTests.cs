@@ -45,6 +45,15 @@ public sealed class TokenServiceTests
     }
 
     [Fact]
+    public void Only_the_admin_client_can_request_the_admin_scope()
+    {
+        var service = Service();
+
+        Assert.Equal(TokenErrors.InvalidScope, service.AuthorizeClient("worker", [AdminApi.Scope]).Errors[0].Code);
+        Assert.True(service.AuthorizeClient(AdminApi.ClientId, [AdminApi.Scope]).IsSuccess);
+    }
+
+    [Fact]
     public void Client_credentials_keep_the_requested_api_scopes()
     {
         var result = Service().AuthorizeClient("worker", ["orders.read", "orders.write"]);

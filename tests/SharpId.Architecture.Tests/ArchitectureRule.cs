@@ -27,11 +27,30 @@ internal static class ArchitectureRule
             .Select(type => type.FullName!)
             .ToList();
 
+    public static IReadOnlyList<string> FindMatchingTypesOutsideNamespaceTree(
+        Assembly assembly, Func<Type, bool> predicate, string @namespace) =>
+        assembly.GetTypes()
+            .Where(predicate)
+            .Where(type => !IsInNamespaceTree(type, @namespace))
+            .Select(type => type.FullName!)
+            .ToList();
+
+    public static IReadOnlyList<string> FindMatchingTypesInNamespaceTree(
+        Assembly assembly, Func<Type, bool> predicate, string @namespace) =>
+        assembly.GetTypes()
+            .Where(predicate)
+            .Where(type => IsInNamespaceTree(type, @namespace))
+            .Select(type => type.FullName!)
+            .ToList();
+
     public static IReadOnlyList<string> FindReferencesOutsideAllowlist(Assembly assembly, params string[] allowed) =>
         assembly.GetReferencedAssemblies()
             .Select(reference => reference.Name!)
             .Where(name => !allowed.Any(prefix => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal)))
             .ToList();
+
+    private static bool IsInNamespaceTree(Type type, string @namespace) =>
+        type.Namespace == @namespace || type.Namespace?.StartsWith(@namespace + ".", StringComparison.Ordinal) == true;
 
     private static IReadOnlyList<string> FailingTypes(Conditions conditions, string[] dependencies) =>
         conditions.NotHaveDependencyOnAny(dependencies).GetResult().FailingTypeNames?.ToList() ?? [];

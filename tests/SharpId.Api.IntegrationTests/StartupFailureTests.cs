@@ -90,6 +90,11 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["KnownNetworks entry 'proxy' is not a CIDR range"], With(("Proxy__KnownNetworks__0", "proxy")));
 
     [Fact]
+    public Task A_short_admin_client_secret_stops_startup_without_echoing_it() =>
+        AssertStartupFailsAsync(
+            ["AdminClientSecret must be at least 32 characters long."], With(("Bootstrap__AdminClientSecret", Secret)));
+
+    [Fact]
     public Task Unreachable_database_stops_startup_while_auto_migration_is_on() =>
         AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], With());
 

@@ -3,6 +3,9 @@ using Mapster;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SharpId.Application.Authorization;
+using SharpId.Application.Bootstrap;
+using SharpId.Application.Clients;
+using SharpId.Application.Scopes;
 using SharpId.Application.Users;
 
 namespace SharpId.Application;
@@ -15,9 +18,14 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<EmailAvailabilityRequest>, EmailAvailabilityRequestValidator>();
         services.AddSingleton<IValidator<RegisterUserRequest>, RegisterUserRequestValidator>();
         services.AddSingleton<IValidator<SignInRequest>, SignInRequestValidator>();
+        services.AddSingleton<IValidator<ClientRequest>, ClientRequestValidator>();
+        services.AddSingleton<IValidator<ScopeRequest>, ScopeRequestValidator>();
         services.AddScoped<UserService>();
         services.AddScoped<AuthorizationService>();
         services.AddScoped<TokenService>();
+        services.AddScoped<ClientService>();
+        services.AddScoped<ScopeService>();
+        services.AddScoped<BootstrapService>();
         services.TryAddSingleton(TimeProvider.System);
 
         return services;
