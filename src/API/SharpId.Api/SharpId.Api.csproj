@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\Application\SharpId.Application\SharpId.Application.csproj" />
     <ProjectReference Include="..\..\Infrastructure\SharpId.Infrastructure\SharpId.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructure\SharpId.Persistence\SharpId.Persistence.csproj" />

@@ -40,6 +40,15 @@ public sealed class TokenService(IUserRepository users, ILogger<TokenService> lo
                 TokenErrors.InvalidScope, $"Client credentials cannot request {string.Join(", ", userScopes)}."));
         }
 
+        // Client permissions already keep the scope to the admin client; this answers invalid_scope instead.
+        if (clientId != AdminApi.ClientId && scopes.Contains(AdminApi.Scope))
+        {
+            logger.LogInformation("Client {ClientId} asked for the admin scope", clientId);
+
+            return Result.Failure<IReadOnlyCollection<string>>(new Error(
+                TokenErrors.InvalidScope, $"Only the admin client can request {AdminApi.Scope}."));
+        }
+
         logger.LogInformation("Client credentials approved for client {ClientId}", clientId);
 
         return Result.Success(scopes);

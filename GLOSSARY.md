@@ -20,6 +20,10 @@ _Avoid_: App, relying party
 The built-in `sharpid-admin` client, which manages a deployment through the Admin API.
 _Avoid_: Admin user, superuser
 
+**Declared client**:
+A client listed in the bootstrap configuration, created on start when missing and left as it is when present.
+_Avoid_: Seeded client, static client
+
 **Personal data**:
 User values encrypted at rest, such as email and phone.
 _Avoid_: PII, sensitive fields

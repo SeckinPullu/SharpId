@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using OpenIddict.Server;
+using OpenIddict.Validation;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Options;
 using SharpId.Domain.Entities;
@@ -20,6 +21,7 @@ public sealed class ServerKeyRefresherTests
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly ServerKeyRing _ring = new();
     private readonly OptionsCache<OpenIddictServerOptions> _openIddictOptions = new();
+    private readonly OptionsCache<OpenIddictValidationOptions> _validationOptions = new();
     private readonly ManualTimeProvider _clock = new(Now);
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -101,14 +103,18 @@ public sealed class ServerKeyRefresherTests
         var refresher = Refresher();
         await refresher.RefreshAsync(Cancellation);
         var cached = new OpenIddictServerOptions();
+        var cachedValidation = new OpenIddictValidationOptions();
         _openIddictOptions.TryAdd(Options.DefaultName, cached);
+        _validationOptions.TryAdd(Options.DefaultName, cachedValidation);
 
         await refresher.RefreshAsync(Cancellation);
         Assert.Same(cached, _openIddictOptions.GetOrAdd(Options.DefaultName, () => new OpenIddictServerOptions()));
+        Assert.Same(cachedValidation, _validationOptions.GetOrAdd(Options.DefaultName, () => new OpenIddictValidationOptions()));
 
         keys.Add(Created(ServerKeyPurpose.Encryption, 2, Now));
         await refresher.RefreshAsync(Cancellation);
         Assert.NotSame(cached, _openIddictOptions.GetOrAdd(Options.DefaultName, () => new OpenIddictServerOptions()));
+        Assert.NotSame(cachedValidation, _validationOptions.GetOrAdd(Options.DefaultName, () => new OpenIddictValidationOptions()));
         Assert.Equal(keys[2].Id.ToString("N"), _ring.EncryptingCredentials[0].Key.KeyId);
     }
 
@@ -160,6 +166,7 @@ public sealed class ServerKeyRefresherTests
             _ring,
             new SigningCertificates(Options.Create(keys), _clock),
             _openIddictOptions,
+            _validationOptions,
             _clock,
             NullLogger<ServerKeyRefresher>.Instance);
     }

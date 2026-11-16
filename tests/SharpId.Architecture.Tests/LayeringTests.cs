@@ -28,6 +28,11 @@ public sealed class LayeringTests
         new(AssemblyName(PostgreSqlAssembly), AssemblyName(SqlServerAssembly));
 
     [Theory]
+    [InlineData("SharpId.Api.Controllers.Admin.AdminControllerBase")]
+    public void Api_types_named_by_the_rules_exist(string typeName) =>
+        Assert.NotNull(ApiAssembly.GetType(typeName));
+
+    [Theory]
     [InlineData("SharpId.Persistence.Context.SharpIdDbContext")]
     public void Persistence_types_named_by_the_rules_exist(string typeName) =>
         Assert.NotNull(PersistenceAssembly.GetType(typeName));
@@ -62,6 +67,14 @@ public sealed class LayeringTests
     [Fact]
     public void Controllers_live_in_the_controllers_namespace() =>
         Assert.Empty(SharpIdRules.MisplacedControllers(ApiAssembly));
+
+    [Fact]
+    public void Admin_controllers_derive_from_the_admin_base() =>
+        Assert.Empty(SharpIdRules.AdminControllersWithoutAdminBase(ApiAssembly));
+
+    [Fact]
+    public void Admin_controllers_exist_for_the_admin_rule_to_check() =>
+        Assert.Contains(ApiAssembly.GetTypes(), type => type.FullName == "SharpId.Api.Controllers.Admin.ClientsController");
 
     [Fact]
     public void DbContext_is_used_by_repositories_and_context_namespace_within_persistence() =>

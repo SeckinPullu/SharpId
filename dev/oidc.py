@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Local development only: plays an OIDC client against SharpId for the manual test guide.
 
-Uses the clients dev/SeedClients.cs registers. Tokens are kept in dev/.tokens.json between commands.
+Uses the clients docker-compose.dev.yml declares. Tokens are kept in dev/.tokens.json between commands.
 """
 
 import argparse
@@ -20,7 +20,9 @@ from pathlib import Path
 ISSUER = "http://localhost:8080"
 WEB_CLIENT = "sharpid-web"
 SERVICE_CLIENT = "sharpid-service"
-SERVICE_SECRET = "sharpid-service-dev-secret"
+SERVICE_SECRET = "sharpid-service-dev-secret-not-for-real-use"
+ADMIN_CLIENT = "sharpid-admin"
+ADMIN_SECRET = "sharpid-admin-dev-secret-not-for-real-use"
 CALLBACK_PORT = 5555
 REDIRECT_URI = f"http://localhost:{CALLBACK_PORT}/callback"
 POST_LOGOUT_URI = f"http://localhost:{CALLBACK_PORT}/signed-out"
@@ -190,6 +192,30 @@ def service(args) -> None:
     print_token_response(*request(f"{ISSUER}/connect/token", form))
 
 
+def admin(args) -> None:
+    status, body = request(
+        f"{ISSUER}/connect/token",
+        {"grant_type": "client_credentials", "client_id": ADMIN_CLIENT, "client_secret": ADMIN_SECRET, "scope": "sharpid.admin"},
+    )
+    if not args.method:
+        print_token_response(status, body)
+        return
+    if status != 200:
+        show(f"Token response ({status})", body)
+        sys.exit(1)
+    data = args.body.encode() if args.body else None
+    req = urllib.request.Request(f"{ISSUER}{args.path}", data=data, method=args.method.upper())
+    req.add_header("Authorization", f"Bearer {body['access_token']}")
+    if data:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req) as response:
+            status, text = response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        status, text = error.code, error.read().decode()
+    show(f"{args.method.upper()} {args.path} ({status})", json.loads(text) if text else "(no content)")
+
+
 def logout(args) -> None:
     query = {"post_logout_redirect_uri": POST_LOGOUT_URI, "state": b64url(secrets.token_bytes(8))}
     if TOKENS.exists() and "id_token" in (tokens := json.loads(TOKENS.read_text())):
@@ -224,6 +250,12 @@ def main() -> None:
     command.add_argument("--scope")
     command.add_argument("--secret", default=SERVICE_SECRET)
     command.set_defaults(run=service)
+
+    command = commands.add_parser("admin", help="Get an admin token, or call the Admin API with one")
+    command.add_argument("method", nargs="?", help="for example GET or POST; without it the token is printed")
+    command.add_argument("path", nargs="?", default="/api/v1/clients")
+    command.add_argument("body", nargs="?", help="a JSON request body")
+    command.set_defaults(run=admin)
 
     args = parser.parse_args()
     args.run(args)

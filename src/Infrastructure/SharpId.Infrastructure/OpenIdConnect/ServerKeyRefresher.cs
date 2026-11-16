@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenIddict.Server;
+using OpenIddict.Validation;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Domain.Entities;
 
@@ -14,6 +15,7 @@ internal sealed class ServerKeyRefresher(
     ServerKeyRing ring,
     SigningCertificates certificates,
     IOptionsMonitorCache<OpenIddictServerOptions> openIddictOptions,
+    IOptionsMonitorCache<OpenIddictValidationOptions> validationOptions,
     TimeProvider timeProvider,
     ILogger<ServerKeyRefresher> logger)
 {
@@ -70,7 +72,9 @@ internal sealed class ServerKeyRefresher(
         }
 
         // OpenIddict reads its options per request, so dropping the cached ones makes the next request use the new keys.
+        // Validation copies the server's keys when its options are built, so it is rebuilt after the server's.
         openIddictOptions.TryRemove(Options.DefaultName);
+        validationOptions.TryRemove(Options.DefaultName);
         logger.LogInformation(
             "Server keys loaded; signing with {SigningKeyId} and encrypting with {EncryptionKeyId}",
             signing[0].Key.KeyId,

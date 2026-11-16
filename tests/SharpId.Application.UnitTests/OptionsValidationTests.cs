@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Options;
 
 namespace SharpId.Application.UnitTests;
@@ -206,6 +207,39 @@ public sealed class OptionsValidationTests
     [Fact]
     public void Password_hashing_options_reject_fewer_iterations() =>
         AssertInvalid(new PasswordHashingOptions { Iterations = 209_999 }, nameof(PasswordHashingOptions.Iterations));
+
+    [Fact]
+    public void Bootstrap_options_without_a_secret_disable_the_admin_api()
+    {
+        var options = new BootstrapOptions();
+
+        Assert.False(options.AdminApiEnabled);
+        Assert.Empty(Validate(options));
+    }
+
+    [Fact]
+    public void Bootstrap_options_reject_a_short_admin_secret() =>
+        AssertInvalid(new BootstrapOptions { AdminClientSecret = new string('s', 31) }, nameof(BootstrapOptions.AdminClientSecret));
+
+    [Fact]
+    public void Bootstrap_options_accept_an_admin_secret_of_32_characters() =>
+        Assert.Empty(Validate(new BootstrapOptions { AdminClientSecret = new string('s', 32) }));
+
+    [Theory]
+    [InlineData(ClientType.Confidential, null)]
+    [InlineData(ClientType.Confidential, "short-secret")]
+    [InlineData(ClientType.Public, "public-clients-have-no-secret-at-all")]
+    public void Bootstrap_options_reject_a_client_secret_that_does_not_fit_the_type(ClientType type, string? secret)
+    {
+        var options = new BootstrapOptions();
+        options.Clients.Add(new DeclaredClient { ClientId = "app", Type = type, ClientSecret = secret });
+
+        AssertInvalid(options, nameof(BootstrapOptions.Clients));
+    }
+
+    [Fact]
+    public void Api_docs_options_follow_the_environment_unless_set() =>
+        Assert.Null(new ApiDocsOptions().Enabled);
 
     private static List<ValidationResult> Validate(object options)
     {

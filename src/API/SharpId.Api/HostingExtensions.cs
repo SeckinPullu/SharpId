@@ -3,12 +3,16 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using SharpId.Api.Authentication;
+using SharpId.Api.Controllers.Admin;
 using SharpId.Api.Hosting;
 using SharpId.Application;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.BackgroundJobs;
+using SharpId.Infrastructure.Bootstrap;
 using SharpId.Infrastructure.Logging;
 using SharpId.Infrastructure.OpenIdConnect;
 using SharpId.Infrastructure.Security;
@@ -36,17 +40,24 @@ internal static class HostingExtensions
             .AddValidatedOptions<TokenOptions>(builder.Configuration, TokenOptions.SectionName)
             .AddValidatedOptions<KeyOptions>(builder.Configuration, KeyOptions.SectionName)
             .AddValidatedOptions<BrandingOptions>(builder.Configuration, BrandingOptions.SectionName)
-            .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName);
+            .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName)
+            .AddValidatedOptions<BootstrapOptions>(builder.Configuration, BootstrapOptions.SectionName)
+            .AddValidatedOptions<ApiDocsOptions>(builder.Configuration, ApiDocsOptions.SectionName);
 
         // Application services and views take plain options, since Application stays free of Microsoft.Extensions.Options.
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<RegistrationOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BrandingOptions>>().Value);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<ServerOptions>>().Value);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BootstrapOptions>>().Value);
 
         builder.Services.AddSharpIdLogging(builder.Configuration);
         builder.Services.AddFieldEncryption();
         builder.Services.AddPasswordHashing();
         builder.Services.AddPersistence();
         builder.Services.AddApplication();
+
+        // After the migrations and before the server keys load, which hosted services follow in registration order.
+        builder.Services.AddBootstrap();
         builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores(), Authentication.SessionCookie.LoginPath);
         builder.Services.AddBackgroundJobs();
         builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
@@ -56,7 +67,17 @@ internal static class HostingExtensions
         builder.Services.AddAntiforgery();
         builder.Services.AddOptions<AntiforgeryOptions>()
             .Configure<IOptions<ServerOptions>>((options, server) => ApplyCookiePolicy(options.Cookie, AntiforgeryCookie, server.Value));
-        builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
+        builder.Services.AddControllersWithViews(options =>
+            {
+                options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+                options.Conventions.Add(new AdminRoutePrefixConvention());
+            })
+            .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+            .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = ApiProblems.FromModelState);
+        builder.Services.AddAuthorizationBuilder().AddPolicy(AdminPolicy.Name, AdminPolicy.Configure);
+        builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddDefaultErrors);
+        builder.Services.AddExceptionHandler<ConflictExceptionHandler>();
+        builder.Services.AddApiDocs();
 
         return builder;
     }
@@ -67,10 +88,17 @@ internal static class HostingExtensions
         app.UseHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
         app.UseHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) });
         app.UseMiddleware<ServerReadinessMiddleware>();
+
+        // JSON API failures, including the empty ones authentication writes, become problem details.
+        app.UseWhen(
+            context => context.Request.Path.StartsWithSegments(AdminApiGate.ApiPath),
+            api => api.UseExceptionHandler().UseStatusCodePages());
+        app.UseMiddleware<AdminApiGate>();
         app.UseStaticFiles();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
+        app.MapApiDocs();
         app.Lifetime.ApplicationStarted.Register(() => WarnAboutInsecureSettings(app));
 
         return app;

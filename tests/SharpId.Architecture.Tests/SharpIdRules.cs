@@ -19,6 +19,8 @@ internal static class SharpIdRules
     private const string DbContextType = "SharpId.Persistence.Context.SharpIdDbContext";
     private const string RepositoriesNamespace = "SharpId.Persistence.Repositories";
     private const string ControllersNamespace = "SharpId.Api.Controllers";
+    private const string AdminControllersNamespace = "SharpId.Api.Controllers.Admin";
+    private const string AdminControllerBaseType = "SharpId.Api.Controllers.Admin.AdminControllerBase";
     private const string SecurityAbstractions = "SharpId.Application.Abstractions.Security";
     private const string FieldEncryptorType = "SharpId.Application.Abstractions.Security.IFieldEncryptor";
     private const string AspNetCoreIdentity = "Microsoft.AspNetCore.Identity";
@@ -47,10 +49,12 @@ internal static class SharpIdRules
             api, ControllersNamespace, Persistence, Infrastructure, Domain, EntityFramework, RepositoryContracts);
 
     public static IReadOnlyList<string> MisplacedControllers(Assembly api) =>
-        ArchitectureRule.FindMatchingTypesOutsideNamespace(
-            api,
-            type => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract,
-            ControllersNamespace);
+        ArchitectureRule.FindMatchingTypesOutsideNamespaceTree(api, IsController, ControllersNamespace);
+
+    /// <summary>Admin controllers inherit the Admin API's route prefix and bearer policy, so none can forget them.</summary>
+    public static IReadOnlyList<string> AdminControllersWithoutAdminBase(Assembly api) =>
+        ArchitectureRule.FindMatchingTypesInNamespaceTree(
+            api, type => IsController(type) && !DerivesFrom(type, AdminControllerBaseType), AdminControllersNamespace);
 
     public static IReadOnlyList<string> DbContextUsersInPersistence(Assembly persistence) =>
         ArchitectureRule.FindDependentsOutsideNamespaces(
@@ -87,11 +91,15 @@ internal static class SharpIdRules
             .Select(type => type.FullName!)
             .ToList();
 
-    private static bool DerivesFromDbContext(Type type)
+    private static bool DerivesFromDbContext(Type type) => DerivesFrom(type, DbContextBaseType);
+
+    private static bool IsController(Type type) => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract;
+
+    private static bool DerivesFrom(Type type, string baseTypeName)
     {
         for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            if (baseType.FullName == DbContextBaseType)
+            if (baseType.FullName == baseTypeName)
             {
                 return true;
             }
