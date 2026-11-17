@@ -110,9 +110,11 @@ public sealed class SharpIdRulesTests
     public void Identity_rule_detects_a_service_hashing_with_aspnetcore_identity() =>
         Assert.Contains("SharpId.Application.Services.IdentityHashingService", SharpIdRules.AspNetCoreIdentityUsers(Fixtures));
 
-    [Fact]
-    public void Distributed_cache_rule_detects_a_service_outside_the_caching_namespace() =>
-        Assert.Contains("SharpId.Infrastructure.Jobs.DistributedCacheConsumer", SharpIdRules.DistributedCacheUsers(Fixtures));
+    [Theory]
+    [InlineData("SharpId.Infrastructure.Jobs.DistributedCacheConsumer")]
+    [InlineData("SharpId.Infrastructure.Jobs.RedisConsumer")]
+    public void Distributed_cache_rule_detects_a_service_outside_the_caching_namespace(string type) =>
+        Assert.Contains(type, SharpIdRules.DistributedCacheUsers(Fixtures));
 
     [Fact]
     public void Distributed_cache_rule_accepts_the_caching_namespace() =>

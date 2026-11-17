@@ -14,49 +14,38 @@ internal sealed class CachingClientRegistry(IClientRegistry inner, ICacheService
     public Task<Page<ClientDto>> ListAsync(PageRequest page, CancellationToken cancellationToken = default) =>
         inner.ListAsync(page, cancellationToken);
 
-    public async Task<bool> TryCreateAsync(ClientDto client, string? secret, CancellationToken cancellationToken = default)
+    public Task<bool> TryCreateAsync(ClientDto client, string? secret, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        var created = await inner.TryCreateAsync(client, secret, cancellationToken);
-        await RemoveAsync(client.ClientId, cancellationToken);
-
-        return created;
+        return WriteAsync(client.ClientId, () => inner.TryCreateAsync(client, secret, cancellationToken), cancellationToken);
     }
 
-    public async Task<bool> UpdateAsync(ClientDto client, CancellationToken cancellationToken = default)
+    public Task<bool> UpdateAsync(ClientDto client, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        var updated = await inner.UpdateAsync(client, cancellationToken);
-        await RemoveAsync(client.ClientId, cancellationToken);
-
-        return updated;
+        return WriteAsync(client.ClientId, () => inner.UpdateAsync(client, cancellationToken), cancellationToken);
     }
 
     public Task<bool> HasSecretAsync(string clientId, string secret, CancellationToken cancellationToken = default) =>
         inner.HasSecretAsync(clientId, secret, cancellationToken);
 
-    public async Task<bool> SetSecretAsync(string clientId, string secret, CancellationToken cancellationToken = default)
-    {
-        var replaced = await inner.SetSecretAsync(clientId, secret, cancellationToken);
-        await RemoveAsync(clientId, cancellationToken);
+    public Task<bool> SetSecretAsync(string clientId, string secret, CancellationToken cancellationToken = default) =>
+        WriteAsync(clientId, () => inner.SetSecretAsync(clientId, secret, cancellationToken), cancellationToken);
 
-        return replaced;
-    }
-
-    public async Task<bool> DeleteAsync(string clientId, CancellationToken cancellationToken = default)
-    {
-        var deleted = await inner.DeleteAsync(clientId, cancellationToken);
-        await RemoveAsync(clientId, cancellationToken);
-
-        return deleted;
-    }
+    public Task<bool> DeleteAsync(string clientId, CancellationToken cancellationToken = default) =>
+        WriteAsync(clientId, () => inner.DeleteAsync(clientId, cancellationToken), cancellationToken);
 
     public Task<IReadOnlyList<string>> ListUsingScopeAsync(string scope, CancellationToken cancellationToken = default) =>
         inner.ListUsingScopeAsync(scope, cancellationToken);
 
     // Removal follows the saved write. A read that began before it can still cache the old client, which then lives out its entry lifetime.
-    private Task RemoveAsync(string clientId, CancellationToken cancellationToken) =>
-        cache.RemoveAsync(CachingClientDirectory.KeyFor(clientId), cancellationToken);
+    private async Task<bool> WriteAsync(string clientId, Func<Task<bool>> write, CancellationToken cancellationToken)
+    {
+        var result = await write();
+        await cache.RemoveAsync(CacheKeys.Client(clientId), cancellationToken);
+
+        return result;
+    }
 }

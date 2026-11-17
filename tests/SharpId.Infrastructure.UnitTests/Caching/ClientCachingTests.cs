@@ -2,6 +2,7 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Clients;
 using SharpId.Application.Options;
@@ -62,6 +63,23 @@ public sealed class ClientCachingTests
         await _cachedDirectory.FindAsync("web", Cancellation);
 
         await _directory.Received(2).FindAsync("web", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_failing_cache_reads_the_directory_and_lets_writes_succeed()
+    {
+        var store = Substitute.For<IDistributedCache>();
+        store.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("down"));
+        store.RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("down"));
+        var cache = new DistributedCacheService(
+            store, Microsoft.Extensions.Options.Options.Create(new CacheOptions()), NullLogger<DistributedCacheService>.Instance);
+        _registry.UpdateAsync(Web, Arg.Any<CancellationToken>()).Returns(true);
+
+        var client = await new CachingClientDirectory(_directory, cache).FindAsync("web", Cancellation);
+        var updated = await new CachingClientRegistry(_registry, cache).UpdateAsync(Web, Cancellation);
+
+        Assert.Equal(new ClientInfo("web", "Web", ConsentType.Explicit), client);
+        Assert.True(updated);
     }
 
     [Fact]

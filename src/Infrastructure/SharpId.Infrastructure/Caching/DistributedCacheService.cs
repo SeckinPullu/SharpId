@@ -16,7 +16,7 @@ internal sealed class DistributedCacheService(
     // Bumped when a cached shape changes, so replicas of different versions never read each other's entries.
     private const string KeyVersion = "v1:";
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
     {
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
@@ -87,7 +87,7 @@ internal sealed class DistributedCacheService(
 
         try
         {
-            return (JsonSerializer.Deserialize<T>(bytes, Json), true);
+            return (JsonSerializer.Deserialize<T>(bytes, SerializerOptions), true);
         }
         catch (JsonException exception)
         {
@@ -103,7 +103,7 @@ internal sealed class DistributedCacheService(
 
         try
         {
-            await cache.SetAsync(key, JsonSerializer.SerializeToUtf8Bytes(value, Json), entry, cancellationToken);
+            await cache.SetAsync(key, JsonSerializer.SerializeToUtf8Bytes(value, SerializerOptions), entry, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

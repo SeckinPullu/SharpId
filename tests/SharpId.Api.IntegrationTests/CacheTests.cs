@@ -62,7 +62,7 @@ public sealed class CacheTests(PostgreSqlFixture database, RedisFixture redis)
     }
 
     [Fact]
-    public async Task With_redis_down_the_server_starts_and_signs_users_in_without_delay()
+    public async Task With_redis_down_the_server_starts_and_signs_users_in_without_waiting_after_the_first_attempt()
     {
         var connectionString = await database.CreateDatabaseAsync();
         await using var factory = await StartAdminAsync(database, connectionString, settings: RedisSettings("127.0.0.1:1"));

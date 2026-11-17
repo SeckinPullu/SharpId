@@ -113,12 +113,12 @@ public sealed class LayeringTests
     public void Only_the_caching_namespace_uses_the_distributed_cache() =>
         Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.DistributedCacheUsers));
 
-    // Without a real user the rule above would pass for a misspelt dependency too.
-    [Fact]
-    public void The_cache_service_uses_the_distributed_cache() =>
-        Assert.Contains(
-            "SharpId.Infrastructure.Caching.DistributedCacheService",
-            ArchitectureRule.FindDependents(InfrastructureAssembly, "Microsoft.Extensions.Caching.Distributed"));
+    // Without real users the rule above would pass for a misspelt dependency too.
+    [Theory]
+    [InlineData("SharpId.Infrastructure.Caching.DistributedCacheService", "Microsoft.Extensions.Caching.Distributed")]
+    [InlineData("SharpId.Infrastructure.Caching.RedisConfiguration", "StackExchange.Redis")]
+    public void The_caching_namespace_uses_the_distributed_cache_and_redis(string type, string dependency) =>
+        Assert.Contains(type, ArchitectureRule.FindDependents(InfrastructureAssembly, dependency));
 
     [Fact]
     public void DbContext_types_live_in_the_context_namespace() =>
