@@ -110,6 +110,17 @@ public sealed class LayeringTests
         Assert.Contains("SharpId.Infrastructure.Security.Pbkdf2PasswordHasher", SharpIdRules.AspNetCoreIdentityUsers(InfrastructureAssembly));
 
     [Fact]
+    public void Only_the_caching_namespace_uses_the_distributed_cache() =>
+        Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.DistributedCacheUsers));
+
+    // Without a real user the rule above would pass for a misspelt dependency too.
+    [Fact]
+    public void The_cache_service_uses_the_distributed_cache() =>
+        Assert.Contains(
+            "SharpId.Infrastructure.Caching.DistributedCacheService",
+            ArchitectureRule.FindDependents(InfrastructureAssembly, "Microsoft.Extensions.Caching.Distributed"));
+
+    [Fact]
     public void DbContext_types_live_in_the_context_namespace() =>
         Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.MisplacedDbContexts));
 

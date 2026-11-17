@@ -1,0 +1,5 @@
+# Cache only SharpId's own client reads
+
+The design names clients and scopes as cache candidates, so caching OpenIddict's application and scope stores looks like the obvious target: they do most of the reads on every authorize and token request. We leave them alone. Their entities are tracked by EF Core and would have to be serialized into Redis and attached again, and the cached data would include redirect URIs, permissions and client secret hashes, the most security-critical part of a client. OpenIddict's own entity cache lives for one request only, so the stores stay correct across replicas today. The cache therefore holds only what SharpId itself reads through `IClientDirectory`, and scopes wait for a request path that reads them.
+
+`HybridCache` would add an in-memory layer and stampede protection, but without a backplane a removal on one replica never reaches the memory layer of the others, so entries would stay stale even with Redis. `ICacheService` sits directly on `IDistributedCache`, where Redis gives every replica the same view.

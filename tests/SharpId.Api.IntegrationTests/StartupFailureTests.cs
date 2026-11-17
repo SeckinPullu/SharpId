@@ -95,6 +95,20 @@ public sealed class StartupFailureTests
             ["AdminClientSecret must be at least 32 characters long."], With(("Bootstrap__AdminClientSecret", Secret)));
 
     [Fact]
+    public Task The_redis_cache_without_a_connection_string_stops_startup() =>
+        AssertStartupFailsAsync(["ConnectionString is required for the Redis cache provider."], With(("Cache__Provider", "Redis")));
+
+    [Fact]
+    public Task Malformed_redis_connection_string_stops_startup_without_echoing_it() =>
+        AssertStartupFailsAsync(
+            ["ConnectionString is not a valid Redis connection string."],
+            With(("Cache__Provider", "Redis"), ("Cache__ConnectionString", $"redis:6379,Port={Secret}")));
+
+    [Fact]
+    public Task A_cache_entry_lifetime_out_of_range_stops_startup() =>
+        AssertStartupFailsAsync(["EntryLifetime"], With(("Cache__EntryLifetime", "02:00:00")));
+
+    [Fact]
     public Task Unreachable_database_stops_startup_while_auto_migration_is_on() =>
         AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], With());
 

@@ -111,6 +111,14 @@ public sealed class SharpIdRulesTests
         Assert.Contains("SharpId.Application.Services.IdentityHashingService", SharpIdRules.AspNetCoreIdentityUsers(Fixtures));
 
     [Fact]
+    public void Distributed_cache_rule_detects_a_service_outside_the_caching_namespace() =>
+        Assert.Contains("SharpId.Infrastructure.Jobs.DistributedCacheConsumer", SharpIdRules.DistributedCacheUsers(Fixtures));
+
+    [Fact]
+    public void Distributed_cache_rule_accepts_the_caching_namespace() =>
+        Assert.DoesNotContain("SharpId.Infrastructure.Caching.FixtureCacheService", SharpIdRules.DistributedCacheUsers(Fixtures));
+
+    [Fact]
     public void DbContext_placement_rule_detects_a_misplaced_context() =>
         Assert.Contains("SharpId.Persistence.Data.RogueDbContext", SharpIdRules.MisplacedDbContexts(Fixtures));
 

@@ -24,6 +24,9 @@ internal static class SharpIdRules
     private const string SecurityAbstractions = "SharpId.Application.Abstractions.Security";
     private const string FieldEncryptorType = "SharpId.Application.Abstractions.Security.IFieldEncryptor";
     private const string AspNetCoreIdentity = "Microsoft.AspNetCore.Identity";
+    private const string CachingNamespace = "SharpId.Infrastructure.Caching";
+    private const string DistributedCaching = "Microsoft.Extensions.Caching";
+    private const string Redis = "StackExchange.Redis";
 
     public static IReadOnlyList<string> DisallowedDomainReferences(Assembly domain) =>
         ArchitectureRule.FindReferencesOutsideAllowlist(domain, "System");
@@ -77,6 +80,10 @@ internal static class SharpIdRules
 
     public static IReadOnlyList<string> AspNetCoreIdentityUsers(Assembly layer) =>
         ArchitectureRule.FindDependents(layer, AspNetCoreIdentity);
+
+    /// <summary>Everything else caches through ICacheService, which keeps the fallback and the key versioning in one place.</summary>
+    public static IReadOnlyList<string> DistributedCacheUsers(Assembly layer) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(layer, [CachingNamespace], DistributedCaching, Redis);
 
     public static IReadOnlyList<string> MisplacedDbContexts(Assembly assembly) =>
         ArchitectureRule.FindMatchingTypesOutsideNamespace(assembly, DerivesFromDbContext, ContextNamespace);

@@ -8,6 +8,8 @@ services:
     environment:
       Database__Provider: PostgreSql
       Database__ConnectionString: Host=postgres;Port=5432;Database=sharpid;Username=sharpid;Password=sharpid_dev
+      Cache__Provider: Redis
+      Cache__ConnectionString: redis:6379
       Encryption__MasterSecret: development-only-master-secret-not-for-real-data
       Server__Issuer: http://localhost:8080
       Server__RequireHttps: "false"
@@ -41,6 +43,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # The server starts without Redis and reads the database meanwhile.
+      redis:
+        condition: service_started
 
   postgres:
     image: postgres:17-alpine

@@ -136,8 +136,13 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 ## Cache
 
-- `ICacheService` in Application over `IDistributedCache`. `Cache__Provider=Memory|Redis`, default `Memory`.
-- The cache holds re-readable data such as clients and scopes. Security state such as token revocation and lockout counters has the database as its source of truth, so `Memory` with several replicas risks brief staleness only.
+- `ICacheService` in `SharpId.Application.Abstractions.Caching`, implemented in `SharpId.Infrastructure.Caching` over `IDistributedCache` rather than `HybridCache` ([ADR-0006](adr/0006-cache-only-sharpids-client-reads.md)). Only that namespace reaches the distributed cache.
+- `Cache__Provider=Memory|Redis`, default `Memory`. `Cache__ConnectionString` is required for Redis, `Cache__InstanceName` prefixes Redis keys and defaults to `sharpid:`, and `Cache__EntryLifetime` defaults to 5 minutes, from 10 seconds to 1 hour. Startup fails on invalid values, and a malformed connection string stops startup with an error that does not repeat its contents.
+- The cache holds the clients the authorize endpoint reads through `IClientDirectory`. Decorators in Infrastructure cache the reads and remove the entry after every write through `IClientRegistry`, bootstrap included. Unknown clients are not cached. Scopes are not cached, since no request path reads them, and OpenIddict's stores keep reading the database on every request.
+- Keys are `{InstanceName}v1:client:{clientId}` with System.Text.Json values. The version changes with a cached shape, so replicas of different versions never read each other's entries. An unreadable entry counts as a miss.
+- Entries expire after `Cache__EntryLifetime`. With `Memory` and several replicas, another replica can serve a changed client's display name and consent type for up to that long, while OpenIddict still checks the client, its redirect URIs and permissions against the database.
+- A failing cache never fails a request: reads fall back to the database and failures are logged as warnings. `/health/ready` ignores the cache. Redis connects with `abortConnect=false`, `asyncTimeout=500` and a fail-fast backlog, so the server starts and answers without delay while Redis is down; the same keys in the connection string win.
+- Personal data, secrets and their hashes, tokens and security state such as token revocation and lockout counters never enter the cache, so its values are not encrypted.
 
 ## Keys
 
