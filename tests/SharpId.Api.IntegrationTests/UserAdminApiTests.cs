@@ -124,9 +124,16 @@ public abstract class UserAdminApiTests(DatabaseFixture database)
         var refreshedTokens = await ReadJsonAsync(refreshed);
         var roles = await GetJsonAsync(browser, admin, $"/api/v1/users/{id}/roles");
 
+        await WriteAsync(browser, HttpMethod.Delete, $"/api/v1/users/{id}/roles/writer", admin);
+        using var withoutRoles = await PostRefreshAsync(browser, "web", refreshedTokens.GetProperty("refresh_token").GetString()!);
+        var lastAccessToken = (await ReadJsonAsync(withoutRoles)).GetProperty("access_token").GetString()!;
+        var userInfo = await GetJsonAsync(browser, refreshedTokens.GetProperty("access_token").GetString()!, "/connect/userinfo");
+
         Assert.Equal(["admin"], RoleClaim(tokens.GetProperty("access_token").GetString()!));
         Assert.Equal(["writer"], RoleClaim(refreshedTokens.GetProperty("access_token").GetString()!));
+        Assert.False(new JsonWebToken(lastAccessToken).TryGetPayloadValue<object>("role", out _));
         Assert.False(new JsonWebToken(tokens.GetProperty("id_token").GetString()!).TryGetPayloadValue<object>("role", out _));
+        Assert.False(userInfo.TryGetProperty("role", out _));
         Assert.Equal(["writer"], roles.EnumerateArray().Select(role => role.GetProperty("name").GetString()));
     }
 
@@ -184,6 +191,7 @@ public abstract class UserAdminApiTests(DatabaseFixture database)
         var described = await WriteAsync(client, HttpMethod.Put, "/api/v1/roles/writer", admin, new { description = "Writes articles" });
         var list = await GetJsonAsync(client, admin, "/api/v1/roles");
         using var unknownRole = await SendAsync(client, HttpMethod.Put, $"/api/v1/users/{user}/roles/ghost", admin);
+        using var wrongCase = await SendAsync(client, HttpMethod.Get, "/api/v1/roles/Writer", admin);
         using var unknownUser = await SendAsync(client, HttpMethod.Put, $"/api/v1/users/{Guid.NewGuid()}/roles/writer", admin);
 
         await AssertProblemAsync(duplicate, HttpStatusCode.Conflict, "role.exists", "name");
@@ -192,6 +200,7 @@ public abstract class UserAdminApiTests(DatabaseFixture database)
         Assert.Equal("Writes articles", described.GetProperty("description").GetString());
         Assert.Equal(["admin", "writer"], list.GetProperty("items").EnumerateArray().Select(role => role.GetProperty("name").GetString()));
         await AssertProblemAsync(unknownRole, HttpStatusCode.NotFound, "role.not_found", field: null);
+        await AssertProblemAsync(wrongCase, HttpStatusCode.NotFound, "role.not_found", field: null);
         await AssertProblemAsync(unknownUser, HttpStatusCode.NotFound, "user.not_found", field: null);
     }
 

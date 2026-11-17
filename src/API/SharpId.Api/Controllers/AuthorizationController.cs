@@ -170,7 +170,7 @@ public sealed class AuthorizationController(
             Claims.Name,
             Claims.Role);
 
-        AddUserClaims(identity, claims.IdentityClaims, claims.Roles);
+        AddUserClaims(identity, claims);
 
         return new ClaimsPrincipal(identity);
     }
@@ -232,22 +232,22 @@ public sealed class AuthorizationController(
             identity.SetAuthorizationId(grant.ConsentId);
         }
 
-        AddUserClaims(identity, grant.IdentityClaims, grant.Roles);
+        AddUserClaims(identity, grant.Claims);
 
         return new ClaimsPrincipal(identity);
     }
 
-    private static void AddUserClaims(ClaimsIdentity identity, IReadOnlyList<UserClaim> claims, IReadOnlyList<string> roles)
+    private static void AddUserClaims(ClaimsIdentity identity, UserTokenClaims claims)
     {
-        foreach (var claim in claims)
+        foreach (var claim in claims.IdentityClaims)
         {
             identity.AddClaim(new Claim(claim.Type, claim.Value, Typed(claim).ClaimValueType));
         }
 
         // A JSON array even for one role, so resource servers always read a list.
-        if (roles.Count > 0)
+        if (claims.Roles.Count > 0)
         {
-            identity.AddClaim(new Claim(Claims.Role, JsonSerializer.Serialize(roles), JsonClaimValueTypes.JsonArray));
+            identity.AddClaim(new Claim(Claims.Role, JsonSerializer.Serialize(claims.Roles), JsonClaimValueTypes.JsonArray));
         }
 
         // Access tokens carry sub, the scopes and the roles; personal data reaches the id_token alone.

@@ -138,8 +138,8 @@ public sealed class AuthorizationServiceTests
         Assert.Equal(_user.Id, grant.UserId);
         Assert.Equal(Scopes, grant.Scopes);
         Assert.Equal(Now.AddMinutes(-1), grant.AuthenticatedAt);
-        Assert.Equal(UserClaims.For(_user, Scopes), grant.IdentityClaims);
-        Assert.Empty(grant.Roles);
+        Assert.Equal(UserClaims.For(_user, Scopes), grant.Claims.IdentityClaims);
+        Assert.Empty(grant.Claims.Roles);
     }
 
     [Fact]

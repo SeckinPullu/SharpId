@@ -5,8 +5,6 @@ namespace SharpId.Application.Users;
 
 internal static class PasswordRules
 {
-    private const string WeakPasswordCode = "user.weak_password";
-
     /// <summary>The policy every new password meets, whether the user or an admin chooses it.</summary>
     public static IRuleBuilderOptionsConditions<T, string?> NewPassword<T>(this IRuleBuilderInitial<T, string?> rule) =>
         rule.Custom((password, context) =>
@@ -14,7 +12,7 @@ internal static class PasswordRules
             // Every unmet requirement is reported at once, so the form can list them together.
             foreach (var problem in Problems(password))
             {
-                context.AddFailure(new ValidationFailure(context.PropertyPath, problem) { ErrorCode = WeakPasswordCode });
+                context.AddFailure(new ValidationFailure(context.PropertyPath, problem) { ErrorCode = UserErrors.InvalidCode });
             }
         });
 

@@ -56,12 +56,8 @@ public sealed class UserService(
         var user = User.Register(request.Email!, passwordHasher.Hash(request.Password!));
         await users.AddAsync(user, cancellationToken);
 
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        // Another request registered the same address between the check and the save.
-        catch (UniqueConstraintViolationException)
+        // Another request may register the same address between the check and the save.
+        if (!await unitOfWork.TrySaveUniqueAsync(cancellationToken))
         {
             return Result.Failure<UserDto>(UserErrors.EmailTaken);
         }

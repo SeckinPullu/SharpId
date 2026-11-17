@@ -20,7 +20,7 @@ public sealed class TokenService(IUserRepository users, ILogger<TokenService> lo
             return null;
         }
 
-        return new UserTokenClaims(UserClaims.For(user, scopes), UserClaims.RolesOf(user));
+        return UserClaims.ForTokens(user, scopes);
     }
 
     /// <summary>Approves a client credentials request unless it asks for scopes that describe a user.</summary>

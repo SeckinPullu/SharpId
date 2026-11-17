@@ -46,6 +46,6 @@ public sealed class ScopesController(ScopeService scopes) : AdminControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken)
     {
-        return Done(await scopes.DeleteAsync(id, cancellationToken));
+        return NoContentOrFailure(await scopes.DeleteAsync(id, cancellationToken));
     }
 }

@@ -54,6 +54,6 @@ public sealed class ClientsController(ClientService clients) : AdminControllerBa
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken)
     {
-        return Done(await clients.DeleteAsync(id, cancellationToken));
+        return NoContentOrFailure(await clients.DeleteAsync(id, cancellationToken));
     }
 }

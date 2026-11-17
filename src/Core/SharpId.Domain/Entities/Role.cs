@@ -3,6 +3,9 @@ namespace SharpId.Domain.Entities;
 /// <summary>A named permission set that access tokens list under the role claim.</summary>
 public sealed class Role : ITimestamped
 {
+    public const int NameMaxLength = 64;
+    public const int DescriptionMaxLength = 1000;
+
     private Role()
     {
     }

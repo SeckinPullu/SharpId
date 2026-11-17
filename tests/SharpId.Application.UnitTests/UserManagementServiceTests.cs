@@ -1,4 +1,5 @@
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
@@ -17,7 +18,7 @@ public sealed class UserManagementServiceTests
     private readonly IRoleRepository _roles = Substitute.For<IRoleRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
-    private readonly IConsentStore _consents = Substitute.For<IConsentStore>();
+    private readonly IUserGrantStore _grants = Substitute.For<IUserGrantStore>();
 
     public UserManagementServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
 
@@ -107,7 +108,7 @@ public sealed class UserManagementServiceTests
 
         Received.InOrder(() =>
         {
-            _consents.DeleteAllForUserAsync(user.Id, Arg.Any<CancellationToken>());
+            _grants.DeleteAllAsync(user.Id, Arg.Any<CancellationToken>());
             _users.Remove(user);
             _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
         });
@@ -122,7 +123,7 @@ public sealed class UserManagementServiceTests
         Assert.Equal([UserErrors.NotFound], (await service.DeactivateAsync(id, Cancellation)).Errors);
         Assert.Equal([UserErrors.NotFound], (await service.DeleteAsync(id, Cancellation)).Errors);
         Assert.Equal([UserErrors.NotFound], (await service.AssignRoleAsync(id, "admin", Cancellation)).Errors);
-        await _consents.DidNotReceiveWithAnyArgs().DeleteAllForUserAsync(default, Cancellation);
+        await _grants.DidNotReceiveWithAnyArgs().DeleteAllAsync(default, Cancellation);
     }
 
     [Fact]
@@ -169,6 +170,29 @@ public sealed class UserManagementServiceTests
         Assert.Equal(["admin", "writer"], roles.Value.Select(role => role.Name));
     }
 
+    [Fact]
+    public async Task A_role_name_no_role_can_have_finds_nothing_without_asking_the_database()
+    {
+        var user = Stored();
+        _users.FindWithRolesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+
+        Assert.Equal([RoleErrors.NotFound], (await Service().AssignRoleAsync(user.Id, "Admin", Cancellation)).Errors);
+        Assert.Empty((await Service().ListAsync(new UserFilter(Role: "Admin"), new PageRequest(), Cancellation)).Value.Items);
+        await _roles.DidNotReceiveWithAnyArgs().FindByNameAsync(default!, Cancellation);
+        await _users.DidNotReceiveWithAnyArgs().ListAsync(default!, default!, Cancellation);
+    }
+
+    [Fact]
+    public async Task A_removal_that_a_concurrent_removal_beat_still_succeeds()
+    {
+        var user = TestUsers.With(roles: ["admin"]);
+        _users.FindWithRolesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _roles.FindByNameAsync("admin", Arg.Any<CancellationToken>()).Returns(user.Roles.Single());
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ConcurrencyConflictException("gone"));
+
+        Assert.True((await Service().RemoveRoleAsync(user.Id, "admin", Cancellation)).IsSuccess);
+    }
+
     private User Stored()
     {
         var user = User.Register(Email, "hash");
@@ -183,10 +207,10 @@ public sealed class UserManagementServiceTests
 
         return new UserManagementService(
             _users,
-            new RoleService(_roles, _unitOfWork, new RoleRequestValidator(), mapping),
+            _roles,
             _unitOfWork,
             _hasher,
-            _consents,
+            _grants,
             new CreateUserRequestValidator(),
             new UpdateUserRequestValidator(),
             new SetPasswordRequestValidator(),

@@ -18,7 +18,7 @@ public sealed class UsersController(UserManagementService users) : AdminControll
         int offset = 0,
         int limit = PageRequest.DefaultLimit,
         CancellationToken cancellationToken = default) =>
-        Respond(await users.ListAsync(email, role, new PageRequest(offset, limit), cancellationToken));
+        Respond(await users.ListAsync(new UserFilter(email, role), new PageRequest(offset, limit), cancellationToken));
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -50,26 +50,26 @@ public sealed class UsersController(UserManagementService users) : AdminControll
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetPassword(Guid id, SetPasswordRequest request, CancellationToken cancellationToken) =>
-        Done(await users.SetPasswordAsync(id, request, cancellationToken));
+        NoContentOrFailure(await users.SetPasswordAsync(id, request, cancellationToken));
 
     [HttpPost("{id:guid}/activate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Activate(Guid id, CancellationToken cancellationToken) =>
-        Done(await users.ActivateAsync(id, cancellationToken));
+        NoContentOrFailure(await users.ActivateAsync(id, cancellationToken));
 
     [HttpPost("{id:guid}/deactivate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Deactivate(Guid id, CancellationToken cancellationToken) =>
-        Done(await users.DeactivateAsync(id, cancellationToken));
+        NoContentOrFailure(await users.DeactivateAsync(id, cancellationToken));
 
     /// <summary>Deletes the user with their consents and tokens.</summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken) =>
-        Done(await users.DeleteAsync(id, cancellationToken));
+        NoContentOrFailure(await users.DeleteAsync(id, cancellationToken));
 
     [HttpGet("{id:guid}/roles")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -81,12 +81,12 @@ public sealed class UsersController(UserManagementService users) : AdminControll
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AssignRole(Guid id, string roleName, CancellationToken cancellationToken) =>
-        Done(await users.AssignRoleAsync(id, roleName, cancellationToken));
+        NoContentOrFailure(await users.AssignRoleAsync(id, roleName, cancellationToken));
 
     /// <summary>Takes the role away; it answers 204 whether or not the user had it.</summary>
     [HttpDelete("{id:guid}/roles/{roleName}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveRole(Guid id, string roleName, CancellationToken cancellationToken) =>
-        Done(await users.RemoveRoleAsync(id, roleName, cancellationToken));
+        NoContentOrFailure(await users.RemoveRoleAsync(id, roleName, cancellationToken));
 }

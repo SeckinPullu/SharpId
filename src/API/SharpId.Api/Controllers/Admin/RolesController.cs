@@ -43,5 +43,5 @@ public sealed class RolesController(RoleService roles) : AdminControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken) =>
-        Done(await roles.DeleteAsync(id, cancellationToken));
+        NoContentOrFailure(await roles.DeleteAsync(id, cancellationToken));
 }

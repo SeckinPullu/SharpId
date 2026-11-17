@@ -13,19 +13,19 @@ namespace SharpId.Application.Users;
 /// <summary>Manages users and their roles for the Admin API.</summary>
 public sealed class UserManagementService(
     IUserRepository users,
-    RoleService roles,
+    IRoleRepository roles,
     IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
-    IConsentStore consents,
+    IUserGrantStore grants,
     IValidator<CreateUserRequest> createValidator,
     IValidator<UpdateUserRequest> updateValidator,
     IValidator<SetPasswordRequest> passwordValidator,
     TypeAdapterConfig mapping)
 {
-    /// <summary>Users in Id order, narrowed to an exact email and to the holders of a role when given.</summary>
-    public async Task<Result<Page<UserDto>>> ListAsync(
-        string? email, string? role, PageRequest page, CancellationToken cancellationToken = default)
+    /// <summary>Users in Id order that match the filter; a role name no role can have matches nobody.</summary>
+    public async Task<Result<Page<UserDto>>> ListAsync(UserFilter filter, PageRequest page, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(page);
 
         if (page.Validate() is { Count: > 0 } errors)
@@ -33,7 +33,14 @@ public sealed class UserManagementService(
             return Result.Failure<Page<UserDto>>(errors);
         }
 
-        var stored = await users.ListAsync(Text.OrNull(email), Text.OrNull(role), page, cancellationToken);
+        var role = Text.OrNull(filter.Role);
+
+        if (role is not null && !NameRules.IsRoleName(role))
+        {
+            return Result.Success(new Page<UserDto>([], 0));
+        }
+
+        var stored = await users.ListAsync(new UserFilter(Text.OrNull(filter.Email), role), page, cancellationToken);
 
         return Result.Success(new Page<UserDto>([.. stored.Items.Select(ToDto)], stored.Total));
     }
@@ -125,7 +132,7 @@ public sealed class UserManagementService(
             return user;
         }
 
-        await consents.DeleteAllForUserAsync(id, cancellationToken);
+        await grants.DeleteAllAsync(id, cancellationToken);
         users.Remove(user.Value);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -140,8 +147,7 @@ public sealed class UserManagementService(
             return Result.Failure<IReadOnlyList<RoleDto>>(UserErrors.NotFound);
         }
 
-        return Result.Success<IReadOnlyList<RoleDto>>(
-            [.. user.Roles.OrderBy(role => role.Name, StringComparer.Ordinal).Select(role => role.Adapt<RoleDto>(mapping))]);
+        return Result.Success<IReadOnlyList<RoleDto>>([.. user.RolesByName().Select(role => role.Adapt<RoleDto>(mapping))]);
     }
 
     /// <summary>Gives the user the role; giving it again changes nothing.</summary>
@@ -160,14 +166,13 @@ public sealed class UserManagementService(
             return Result.Failure(UserErrors.NotFound);
         }
 
-        var role = await roles.FindAsync(roleName, cancellationToken);
-
-        if (!role.IsSuccess)
+        // A name no role can have finds nothing, so lookups match the same way whatever the database's collation.
+        if (!NameRules.IsRoleName(roleName) || await roles.FindByNameAsync(roleName, cancellationToken) is not { } role)
         {
-            return role;
+            return Result.Failure(RoleErrors.NotFound);
         }
 
-        if (!change(user, role.Value))
+        if (!change(user, role))
         {
             return Result.Success();
         }
@@ -176,8 +181,8 @@ public sealed class UserManagementService(
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        // A concurrent request gave the same role first, which is the state this one asked for.
-        catch (UniqueConstraintViolationException)
+        // A concurrent request made the same change first, which leaves the state this one asked for.
+        catch (Exception exception) when (exception is UniqueConstraintViolationException or ConcurrencyConflictException)
         {
         }
 
@@ -204,20 +209,11 @@ public sealed class UserManagementService(
             ? Result.Success(user)
             : Result.Failure<User>(UserErrors.NotFound);
 
-    private async Task<Result<UserDto>> SaveAsync(User user, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        // Another request took the same email between the check and the save.
-        catch (UniqueConstraintViolationException)
-        {
-            return Result.Failure<UserDto>(UserErrors.EmailTaken);
-        }
-
-        return Result.Success(ToDto(user));
-    }
+    // Another request may take the same email between the check and the save.
+    private async Task<Result<UserDto>> SaveAsync(User user, CancellationToken cancellationToken) =>
+        await unitOfWork.TrySaveUniqueAsync(cancellationToken)
+            ? Result.Success(ToDto(user))
+            : Result.Failure<UserDto>(UserErrors.EmailTaken);
 
     private UserDto ToDto(User user) => user.Adapt<UserDto>(mapping);
 }

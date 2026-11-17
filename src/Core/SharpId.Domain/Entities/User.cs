@@ -40,6 +40,9 @@ public sealed class User : ITimestamped
 
     public IReadOnlyCollection<Role> Roles => _roles;
 
+    /// <summary>The roles in the order tokens and the Admin API list them.</summary>
+    public IEnumerable<Role> RolesByName() => _roles.OrderBy(role => role.Name, StringComparer.Ordinal);
+
     public bool HasPassword => PasswordHash is not null;
 
     /// <summary>A user who registered themselves, which always takes a password.</summary>
@@ -58,7 +61,7 @@ public sealed class User : ITimestamped
             ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
         }
 
-        return new User(Checked(email), passwordHash);
+        return new User(RequireEmail(email), passwordHash);
     }
 
     public void UpdateProfile(string? firstName, string? lastName, string? phoneNumber)
@@ -71,7 +74,7 @@ public sealed class User : ITimestamped
     /// <summary>A different address must be confirmed again; one that differs only in case keeps its confirmation.</summary>
     public void ChangeEmail(string email)
     {
-        var changed = Checked(email);
+        var changed = RequireEmail(email);
 
         if (EmailAddress.Normalize(changed) != EmailAddress.Normalize(Email))
         {
@@ -115,7 +118,8 @@ public sealed class User : ITimestamped
         return _roles.RemoveAll(held => held.Id == role.Id) > 0;
     }
 
-    private static string Checked(string email)
+    /// <summary>The trimmed address, after checking it fits the column and has an '@'.</summary>
+    private static string RequireEmail(string email)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
 

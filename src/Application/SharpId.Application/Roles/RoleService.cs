@@ -51,7 +51,10 @@ public sealed class RoleService(
         var role = Role.Create(request.Name!, request.Description);
         await roles.AddAsync(role, cancellationToken);
 
-        return await SaveAsync(role, cancellationToken);
+        // Another request may create a role with the same name between the check and the save.
+        return await unitOfWork.TrySaveUniqueAsync(cancellationToken)
+            ? Result.Success(ToDto(role))
+            : Result.Failure<RoleDto>(RoleErrors.Exists);
     }
 
     /// <summary>Changes the description; the name stays, since tokens and resource servers match on it.</summary>
@@ -77,8 +80,9 @@ public sealed class RoleService(
         }
 
         role.Value.ChangeDescription(request.Description);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await SaveAsync(role.Value, cancellationToken);
+        return Result.Success(ToDto(role.Value));
     }
 
     /// <summary>Deletes the role, which removes it from every user that held it.</summary>
@@ -97,28 +101,14 @@ public sealed class RoleService(
         return Result.Success();
     }
 
-    internal async Task<Result<Role>> FindAsync(string name, CancellationToken cancellationToken)
+    // A name no role can have finds nothing, so lookups match the same way whatever the database's collation.
+    private async Task<Result<Role>> FindAsync(string name, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        return await roles.FindByNameAsync(name, cancellationToken) is { } role
+        return NameRules.IsRoleName(name) && await roles.FindByNameAsync(name, cancellationToken) is { } role
             ? Result.Success(role)
             : Result.Failure<Role>(RoleErrors.NotFound);
-    }
-
-    private async Task<Result<RoleDto>> SaveAsync(Role role, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        // Another request created a role with the same name between the check and the save.
-        catch (UniqueConstraintViolationException)
-        {
-            return Result.Failure<RoleDto>(RoleErrors.Exists);
-        }
-
-        return Result.Success(ToDto(role));
     }
 
     private RoleDto ToDto(Role role) => role.Adapt<RoleDto>(mapping);

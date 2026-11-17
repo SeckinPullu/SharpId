@@ -77,6 +77,7 @@ public static class OpenIdConnectServerRegistration
         services.AddSingleton<IConfigureOptions<OpenIddictServerAspNetCoreOptions>, TransportSecuritySetup>();
         services.AddScoped<IClientDirectory, OpenIddictClientDirectory>();
         services.AddScoped<IConsentStore, OpenIddictConsentStore>();
+        services.AddScoped<IUserGrantStore, OpenIddictUserGrantStore>();
         services.AddScoped<IClientRegistry, OpenIddictClientRegistry>();
         services.AddScoped<IScopeRegistry, OpenIddictScopeRegistry>();
 
