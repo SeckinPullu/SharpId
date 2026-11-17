@@ -13,6 +13,7 @@ using SharpId.Application;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.BackgroundJobs;
 using SharpId.Infrastructure.Bootstrap;
+using SharpId.Infrastructure.Caching;
 using SharpId.Infrastructure.Logging;
 using SharpId.Infrastructure.OpenIdConnect;
 using SharpId.Infrastructure.Security;
@@ -32,6 +33,7 @@ internal static class HostingExtensions
     {
         builder.Services
             .AddValidatedOptions<DatabaseOptions>(builder.Configuration, DatabaseOptions.SectionName)
+            .AddValidatedOptions<CacheOptions>(builder.Configuration, CacheOptions.SectionName)
             .AddValidatedOptions<ServerOptions>(builder.Configuration, ServerOptions.SectionName)
             .AddValidatedOptions<LoggingOptions>(builder.Configuration, LoggingOptions.SectionName)
             .AddValidatedOptions<EncryptionOptions>(builder.Configuration, EncryptionOptions.SectionName)
@@ -54,11 +56,13 @@ internal static class HostingExtensions
         builder.Services.AddFieldEncryption();
         builder.Services.AddPasswordHashing();
         builder.Services.AddPersistence();
+        builder.Services.AddCache();
         builder.Services.AddApplication();
 
         // After the migrations and before the server keys load, which hosted services follow in registration order.
         builder.Services.AddBootstrap();
         builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores(), Authentication.SessionCookie.LoginPath);
+        builder.Services.AddClientCaching();
         builder.Services.AddBackgroundJobs();
         builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);

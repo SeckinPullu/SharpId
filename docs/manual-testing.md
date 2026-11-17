@@ -112,6 +112,20 @@ docker compose -f docker-compose.dev.yml logs -f sharpid
 4. `admin POST /api/v1/users '{"email": "nopass@example.com"}'` creates a user without a password, who cannot sign in until `admin POST /api/v1/users/<id>/password '{"password": "Sharp-Id-2026"}'` sets one.
 5. `admin POST /api/v1/users/<id>/deactivate` makes the next `refresh` of that user fail with `invalid_grant`.
 
+### Cache
+
+The server caches the clients it reads on authorize requests in Redis.
+
+1. After a `login`, the web client's entry is in Redis:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml exec redis redis-cli --scan --pattern 'sharpid:*'
+   ```
+
+   It lists `sharpid:v1:client:sharpid-web`.
+2. Changing or deleting the client through the Admin API removes the entry, and the next `login` stores it again.
+3. Stop Redis with `docker compose -f docker-compose.dev.yml stop redis`: `login` still works, and the server logs `Reading cache entry v1:client:sharpid-web failed` as a warning. `docker compose -f docker-compose.dev.yml start redis` brings the cache back.
+
 ### Logout
 
 `logout` shows the sign-out page; after **Sign out** the browser returns to `http://localhost:5555/signed-out` and the terminal prints the echoed `state`.

@@ -241,6 +241,43 @@ public sealed class OptionsValidationTests
     public void Api_docs_options_follow_the_environment_unless_set() =>
         Assert.Null(new ApiDocsOptions().Enabled);
 
+    [Fact]
+    public void Cache_options_default_to_memory_with_five_minute_entries()
+    {
+        var options = new CacheOptions();
+
+        Assert.Empty(Validate(options));
+        Assert.Equal(CacheProvider.Memory, options.Provider);
+        Assert.Equal("sharpid:", options.InstanceName);
+        Assert.Equal(TimeSpan.FromMinutes(5), options.EntryLifetime);
+    }
+
+    [Fact]
+    public void Cache_options_accept_redis_with_a_connection_string() =>
+        Assert.Empty(Validate(new CacheOptions { Provider = CacheProvider.Redis, ConnectionString = "redis:6379" }));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public void Cache_options_require_a_connection_string_for_redis(string? connectionString) =>
+        AssertInvalid(new CacheOptions { Provider = CacheProvider.Redis, ConnectionString = connectionString }, nameof(CacheOptions.ConnectionString));
+
+    [Fact]
+    public void Cache_options_reject_an_undefined_provider() =>
+        AssertInvalid(new CacheOptions { Provider = (CacheProvider)99 }, nameof(CacheOptions.Provider));
+
+    [Fact]
+    public void Cache_options_require_an_instance_name() =>
+        AssertInvalid(new CacheOptions { InstanceName = "" }, nameof(CacheOptions.InstanceName));
+
+    [Theory]
+    [InlineData("00:00:09")]
+    [InlineData("01:00:01")]
+    public void Cache_options_reject_an_entry_lifetime_out_of_range(string lifetime) =>
+        AssertInvalid(
+            new CacheOptions { EntryLifetime = TimeSpan.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture) },
+            nameof(CacheOptions.EntryLifetime));
+
     private static List<ValidationResult> Validate(object options)
     {
         var results = new List<ValidationResult>();

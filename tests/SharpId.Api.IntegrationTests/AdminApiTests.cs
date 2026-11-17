@@ -353,9 +353,7 @@ public abstract class AdminApiTests(DatabaseFixture database)
         await using var factory = await StartAsync(await database.CreateDatabaseAsync(), configureServices: services =>
         {
             var registry = services.Last(descriptor => descriptor.ServiceType == typeof(IClientRegistry));
-            services.Add(new ServiceDescriptor(registry.ImplementationType!, registry.ImplementationType!, registry.Lifetime));
-            services.AddScoped<IClientRegistry>(provider =>
-                new ConflictingUpdates((IClientRegistry)provider.GetRequiredService(registry.ImplementationType!)));
+            services.AddScoped<IClientRegistry>(provider => new ConflictingUpdates((IClientRegistry)registry.ImplementationFactory!(provider)));
         });
         using var client = factory.CreateBrowser();
         var admin = await AdminTokenAsync(client);
