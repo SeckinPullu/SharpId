@@ -42,7 +42,7 @@ public static class OpenIdConnectServerRegistration
                 server.RegisterScopes([.. StandardScopes.All, AdminApi.Scope]);
                 server.RegisterClaims(
                     Claims.Subject, Claims.Email, Claims.EmailVerified, Claims.GivenName, Claims.FamilyName,
-                    Claims.Name, Claims.UpdatedAt, Claims.PhoneNumber, Claims.PhoneNumberVerified, Claims.AuthenticationTime);
+                    Claims.Name, Claims.UpdatedAt, Claims.PhoneNumber, Claims.PhoneNumberVerified, Claims.AuthenticationTime, Claims.Role);
 
                 // Resource servers validate access tokens with JWKS alone.
                 server.DisableAccessTokenEncryption();

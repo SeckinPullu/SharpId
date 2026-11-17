@@ -1,10 +1,6 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.JsonWebTokens;
 using OpenIddict.Abstractions;
 using SharpId.Api.IntegrationTests.Infrastructure;
 using SharpId.Application.Abstractions.Authorization;
@@ -12,15 +8,13 @@ using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Clients;
 using SharpId.Application.Common;
 using SharpId.Infrastructure.OpenIdConnect;
+using static SharpId.Api.IntegrationTests.Infrastructure.AdminApiClient;
 using static SharpId.Api.IntegrationTests.Infrastructure.OidcTestClient;
 
 namespace SharpId.Api.IntegrationTests;
 
 public abstract class AdminApiTests(DatabaseFixture database)
 {
-    private const string AdminClientId = "sharpid-admin";
-    private const string AdminScope = "sharpid.admin";
-    private const string AdminSecret = "admin-secret-for-tests-0123456789abcdef";
     private const string OtherAdminSecret = "another-admin-secret-0123456789abcdef";
     private const string WorkerSecret = "worker-secret-for-tests-0123456789abcd";
     private const string Email = "grace.hopper@example.com";
@@ -417,37 +411,6 @@ public abstract class AdminApiTests(DatabaseFixture database)
         Assert.Equal(HttpStatusCode.NotFound, hiddenScalar.StatusCode);
     }
 
-    private static ClientBody WebClient(string clientId, params string[] scopes) => new()
-    {
-        ClientId = clientId,
-        Type = "Public",
-        GrantTypes = ["authorization_code", "refresh_token"],
-        Scopes = scopes,
-        RedirectUris = [RedirectUri],
-        PostLogoutRedirectUris = [PostLogoutRedirectUri],
-    };
-
-    private static ClientBody Worker(string clientId, params string[] scopes) => new()
-    {
-        ClientId = clientId,
-        Type = "Confidential",
-        GrantTypes = ["client_credentials"],
-        Scopes = scopes,
-    };
-
-    private static async Task<string> AdminTokenAsync(HttpClient client, string secret = AdminSecret) =>
-        await TokenAsync(client, AdminClientId, secret, AdminScope);
-
-    private static async Task<string> TokenAsync(HttpClient client, string clientId, string secret, string scope)
-    {
-        using var response = await PostTokenAsync(client, clientId, secret, ("grant_type", "client_credentials"), ("scope", scope));
-        var body = await ReadJsonAsync(response);
-
-        Assert.True(response.IsSuccessStatusCode, body.ToString());
-
-        return body.GetProperty("access_token").GetString()!;
-    }
-
     private static async Task CreateScopeAsync(HttpClient client, string admin, string name, params string[] resources)
     {
         using var response = await SendAsync(client, HttpMethod.Post, "/api/v1/scopes", admin, new { name, resources });
@@ -485,98 +448,15 @@ public abstract class AdminApiTests(DatabaseFixture database)
         await applications.UpdateAsync(application!, descriptor, Cancellation);
     }
 
-    private static async Task<string> SignInAsync(HttpClient browser, string clientId, string scope)
-    {
-        var pkce = NewPkce();
-        using var authorize = await browser.GetAsync(AuthorizePath(clientId, scope, pkce), Cancellation);
-        var response = authorize;
-
-        if (authorize.StatusCode == HttpStatusCode.OK)
-        {
-            response = await SubmitAsync(browser, await authorize.Content.ReadAsStringAsync(Cancellation), "/connect/authorize", "submit.accept");
-        }
-
-        using var _ = response;
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var code = QueryValue(response.Headers.Location, "code") ?? throw new InvalidOperationException(response.Headers.Location?.ToString());
-
-        return (await RedeemAsync(browser, clientId, code, pkce.Verifier)).GetProperty("access_token").GetString()!;
-    }
-
-    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, string token, object? body = null)
-    {
-        using var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        if (body is not null)
-        {
-            request.Content = JsonContent.Create(body, options: JsonSerializerOptions.Web);
-        }
-
-        return await client.SendAsync(request, Cancellation);
-    }
-
-    private static async Task<JsonElement> GetJsonAsync(HttpClient client, string token, string path)
-    {
-        using var response = await SendAsync(client, HttpMethod.Get, path, token);
-        var body = await ReadJsonAsync(response);
-
-        Assert.True(response.IsSuccessStatusCode, body.ToString());
-
-        return body;
-    }
-
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code, string? field)
-    {
-        var body = await ReadJsonAsync(response);
-
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.Contains(
-            body.GetProperty("errors").EnumerateArray(),
-            error => error.GetProperty("code").GetString() == code
-                && (field is null || error.GetProperty("field").GetString() == field));
-    }
-
-    private static List<string?> Strings(JsonElement array) => [.. array.EnumerateArray().Select(item => item.GetString())];
-
-    private async Task<SharpIdFactory> StartAsync(
+    private Task<SharpIdFactory> StartAsync(
         string connectionString,
         string? adminSecret = AdminSecret,
         (string Key, string Value)[]? settings = null,
-        Action<IServiceCollection>? configureServices = null)
-    {
-        var factory = CreateFactory(connectionString, adminSecret, configureServices, settings ?? []);
-        factory.CreateClient().Dispose();
-        await factory.Services.GetRequiredService<ServerKeyRing>().WhenLoaded.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
-
-        return factory;
-    }
+        Action<IServiceCollection>? configureServices = null) =>
+        StartAdminAsync(database, connectionString, adminSecret, settings, configureServices);
 
     private SharpIdFactory CreateFactory(string connectionString, string? adminSecret, params (string Key, string Value)[] settings) =>
-        CreateFactory(connectionString, adminSecret, configureServices: null, settings);
-
-    private SharpIdFactory CreateFactory(
-        string connectionString,
-        string? adminSecret,
-        Action<IServiceCollection>? configureServices,
-        params (string Key, string Value)[] settings)
-    {
-        var values = new Dictionary<string, string?>
-        {
-            ["Database:Provider"] = database.Provider.ToString(),
-            ["Database:ConnectionString"] = connectionString,
-            ["Logging:Database:Enabled"] = "false",
-            ["Bootstrap:AdminClientSecret"] = adminSecret,
-        };
-
-        foreach (var (key, value) in settings)
-        {
-            values[key] = value;
-        }
-
-        return new SharpIdFactory(values, configureServices);
-    }
+        CreateAdminFactory(database, connectionString, adminSecret, configureServices: null, settings);
 
     private Task<int> CountAsync(string connectionString, string table) =>
         database.ScalarAsync<int>(connectionString, $"SELECT COUNT(*) FROM {database.Quote(table)}");
@@ -628,29 +508,10 @@ public abstract class AdminApiTests(DatabaseFixture database)
         public Task<IReadOnlyList<string>> ListUsingScopeAsync(string scope, CancellationToken cancellationToken = default) =>
             inner.ListUsingScopeAsync(scope, cancellationToken);
     }
-
-    private sealed record ClientBody
-    {
-        public string? ClientId { get; init; }
-
-        public string? DisplayName { get; init; }
-
-        public string? Type { get; init; }
-
-        public string? ConsentType { get; init; }
-
-        public string[] GrantTypes { get; init; } = [];
-
-        public string[] Scopes { get; init; } = [];
-
-        public string[] RedirectUris { get; init; } = [];
-
-        public string[] PostLogoutRedirectUris { get; init; } = [];
-    }
 }
 
 public sealed class PostgreSqlAdminApiTests(PostgreSqlFixture database)
-    : AdminApiTests(database), IClassFixture<PostgreSqlFixture>;
+    : AdminApiTests(database);
 
 public sealed class SqlServerAdminApiTests(SqlServerFixture database)
-    : AdminApiTests(database), IClassFixture<SqlServerFixture>;
+    : AdminApiTests(database);

@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
@@ -159,16 +161,16 @@ public sealed class AuthorizationController(
         return SignIn(new ClaimsPrincipal(identity), Scheme);
     }
 
-    // Keeps the grant, its scopes, authorization and auth_time, and replaces the personal data with what the user has now.
-    private static ClaimsPrincipal WithFreshClaims(ClaimsPrincipal principal, IReadOnlyList<UserClaim> claims)
+    // Keeps the grant, its scopes, authorization and auth_time, and replaces the personal data and roles with what the user has now.
+    private static ClaimsPrincipal WithFreshClaims(ClaimsPrincipal principal, UserTokenClaims claims)
     {
         var identity = new ClaimsIdentity(
-            principal.Claims.Where(claim => !UserClaims.ScopedTypes.Contains(claim.Type)),
+            principal.Claims.Where(claim => !UserClaims.ScopedTypes.Contains(claim.Type) && claim.Type != Claims.Role),
             TokenValidationParameters.DefaultAuthenticationType,
             Claims.Name,
             Claims.Role);
 
-        AddIdentityClaims(identity, claims);
+        AddUserClaims(identity, claims.IdentityClaims, claims.Roles);
 
         return new ClaimsPrincipal(identity);
     }
@@ -230,22 +232,31 @@ public sealed class AuthorizationController(
             identity.SetAuthorizationId(grant.ConsentId);
         }
 
-        AddIdentityClaims(identity, grant.IdentityClaims);
+        AddUserClaims(identity, grant.IdentityClaims, grant.Roles);
 
         return new ClaimsPrincipal(identity);
     }
 
-    private static void AddIdentityClaims(ClaimsIdentity identity, IReadOnlyList<UserClaim> claims)
+    private static void AddUserClaims(ClaimsIdentity identity, IReadOnlyList<UserClaim> claims, IReadOnlyList<string> roles)
     {
         foreach (var claim in claims)
         {
             identity.AddClaim(new Claim(claim.Type, claim.Value, Typed(claim).ClaimValueType));
         }
 
-        // Access tokens carry sub and the scopes only; personal data reaches the id_token alone.
-        identity.SetDestinations(claim => claim.Type == Claims.Subject
-            ? [Destinations.AccessToken, Destinations.IdentityToken]
-            : [Destinations.IdentityToken]);
+        // A JSON array even for one role, so resource servers always read a list.
+        if (roles.Count > 0)
+        {
+            identity.AddClaim(new Claim(Claims.Role, JsonSerializer.Serialize(roles), JsonClaimValueTypes.JsonArray));
+        }
+
+        // Access tokens carry sub, the scopes and the roles; personal data reaches the id_token alone.
+        identity.SetDestinations(claim => claim.Type switch
+        {
+            Claims.Subject => [Destinations.AccessToken, Destinations.IdentityToken],
+            Claims.Role => [Destinations.AccessToken],
+            _ => [Destinations.IdentityToken],
+        });
     }
 
     // After signing in, coming back with prompt=login or max_age would ask for the password forever.

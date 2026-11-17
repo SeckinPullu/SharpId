@@ -1,4 +1,5 @@
 using Mapster;
+using SharpId.Application.Roles;
 using SharpId.Application.Users;
 using SharpId.Domain.Entities;
 
@@ -21,4 +22,20 @@ public sealed class MappingTests
         Assert.True(dto.IsActive);
         Assert.False(dto.EmailConfirmed);
     }
+
+    [Fact]
+    public void A_user_without_a_password_maps_with_its_profile()
+    {
+        var user = User.Create("ada@example.com", passwordHash: null);
+        user.UpdateProfile("Ada", "Lovelace", "+905551234567");
+
+        var dto = user.Adapt<UserDto>(ApplicationRegistration.CreateMappingConfig());
+
+        Assert.False(dto.HasPassword);
+        Assert.Equal("+905551234567", dto.PhoneNumber);
+    }
+
+    [Fact]
+    public void Role_maps_to_its_dto() =>
+        Assert.Equal("admin", Role.Create("admin", "Admins").Adapt<RoleDto>(ApplicationRegistration.CreateMappingConfig()).Name);
 }

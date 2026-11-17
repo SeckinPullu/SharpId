@@ -91,6 +91,15 @@ public sealed class UserService(
             return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
         }
 
+        // Fails like an unknown email, so a user created without a password cannot be told apart.
+        if (user.PasswordHash is null)
+        {
+            passwordHasher.SimulateVerification(request.Password!);
+            logger.LogInformation("Sign-in failed for user {UserId}, who has no password", user.Id);
+
+            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
+        }
+
         var verification = passwordHasher.Verify(user.PasswordHash, request.Password!);
 
         if (verification == PasswordVerification.Failed)

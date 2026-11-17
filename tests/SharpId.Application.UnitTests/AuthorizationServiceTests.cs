@@ -22,7 +22,7 @@ public sealed class AuthorizationServiceTests
 
     public AuthorizationServiceTests()
     {
-        _users.FindByIdAsync(_user.Id, Arg.Any<CancellationToken>()).Returns(_user);
+        _users.FindWithRolesAsync(_user.Id, Arg.Any<CancellationToken>()).Returns(_user);
 
         // NSubstitute would otherwise answer an empty string, which reads as a remembered consent.
         _consents.FindAsync(default, default!, default!, default).ReturnsForAnyArgs((string?)null);
@@ -111,7 +111,7 @@ public sealed class AuthorizationServiceTests
         var decision = await AuthorizeAsync(Request() with { Session = signedIn ? new UserSession(_user.Id, Now) : null });
 
         Assert.Equal(AuthorizationErrors.UnauthorizedClient, Assert.IsType<AuthorizationRejected>(decision).Error);
-        await _users.DidNotReceiveWithAnyArgs().FindByIdAsync(default!, Cancellation);
+        await _users.DidNotReceiveWithAnyArgs().FindWithRolesAsync(default, Cancellation);
     }
 
     [Fact]
@@ -139,6 +139,7 @@ public sealed class AuthorizationServiceTests
         Assert.Equal(Scopes, grant.Scopes);
         Assert.Equal(Now.AddMinutes(-1), grant.AuthenticatedAt);
         Assert.Equal(UserClaims.For(_user, Scopes), grant.IdentityClaims);
+        Assert.Empty(grant.Roles);
     }
 
     [Fact]

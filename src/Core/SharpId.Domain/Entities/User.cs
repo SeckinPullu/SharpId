@@ -3,11 +3,13 @@ namespace SharpId.Domain.Entities;
 /// <summary>A person who signs in through SharpId.</summary>
 public sealed class User : ITimestamped
 {
+    private readonly List<Role> _roles = [];
+
     private User()
     {
     }
 
-    private User(string email, string passwordHash)
+    private User(string email, string? passwordHash)
     {
         Id = Guid.CreateVersion7();
         Email = email;
@@ -21,7 +23,8 @@ public sealed class User : ITimestamped
 
     public bool EmailConfirmed { get; private set; }
 
-    public string PasswordHash { get; private set; } = string.Empty;
+    /// <summary>Null for a user created without a password, who cannot sign in until one is set.</summary>
+    public string? PasswordHash { get; private set; }
 
     public string? FirstName { get; private set; }
 
@@ -35,20 +38,47 @@ public sealed class User : ITimestamped
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    public IReadOnlyCollection<Role> Roles => _roles;
+
+    public bool HasPassword => PasswordHash is not null;
+
+    /// <summary>A user who registered themselves, which always takes a password.</summary>
     public static User Register(string email, string passwordHash)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(email);
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
 
-        var trimmed = email.Trim();
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, EmailAddress.MaxLength, nameof(email));
+        return Create(email, passwordHash);
+    }
 
-        if (!trimmed.Contains('@', StringComparison.Ordinal))
+    /// <summary>A user created for someone, with or without a password.</summary>
+    public static User Create(string email, string? passwordHash)
+    {
+        if (passwordHash is not null)
         {
-            throw new ArgumentException("An email address needs an '@'.", nameof(email));
+            ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
         }
 
-        return new User(trimmed, passwordHash);
+        return new User(Checked(email), passwordHash);
+    }
+
+    public void UpdateProfile(string? firstName, string? lastName, string? phoneNumber)
+    {
+        FirstName = Text.OrNull(firstName);
+        LastName = Text.OrNull(lastName);
+        PhoneNumber = Text.OrNull(phoneNumber);
+    }
+
+    /// <summary>A different address must be confirmed again; one that differs only in case keeps its confirmation.</summary>
+    public void ChangeEmail(string email)
+    {
+        var changed = Checked(email);
+
+        if (EmailAddress.Normalize(changed) != EmailAddress.Normalize(Email))
+        {
+            EmailConfirmed = false;
+        }
+
+        Email = changed;
     }
 
     public void ChangePasswordHash(string passwordHash)
@@ -61,4 +91,42 @@ public sealed class User : ITimestamped
     public void Activate() => IsActive = true;
 
     public void Deactivate() => IsActive = false;
+
+    /// <summary>False when the user already has the role.</summary>
+    public bool AssignRole(Role role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+
+        if (_roles.Any(held => held.Id == role.Id))
+        {
+            return false;
+        }
+
+        _roles.Add(role);
+
+        return true;
+    }
+
+    /// <summary>False when the user does not have the role.</summary>
+    public bool RemoveRole(Role role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+
+        return _roles.RemoveAll(held => held.Id == role.Id) > 0;
+    }
+
+    private static string Checked(string email)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+
+        var trimmed = email.Trim();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, EmailAddress.MaxLength, nameof(email));
+
+        if (!trimmed.Contains('@', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("An email address needs an '@'.", nameof(email));
+        }
+
+        return trimmed;
+    }
 }

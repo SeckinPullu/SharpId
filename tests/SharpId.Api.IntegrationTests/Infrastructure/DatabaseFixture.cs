@@ -7,9 +7,13 @@ using SharpId.Application.Options;
 using Testcontainers.MsSql;
 using Testcontainers.PostgreSql;
 
+// One server per provider for the whole assembly; a SQL Server per test class runs out of memory on a laptop.
+[assembly: AssemblyFixture(typeof(SharpId.Api.IntegrationTests.Infrastructure.PostgreSqlFixture))]
+[assembly: AssemblyFixture(typeof(SharpId.Api.IntegrationTests.Infrastructure.SqlServerFixture))]
+
 namespace SharpId.Api.IntegrationTests.Infrastructure;
 
-/// <summary>One database server shared by a test class, with a new database per test.</summary>
+/// <summary>One database server shared by the test assembly, with a new database per test.</summary>
 public abstract class DatabaseFixture(IDatabaseContainer container) : IAsyncLifetime
 {
     public abstract DatabaseProvider Provider { get; }
@@ -77,7 +81,9 @@ public abstract class DatabaseFixture(IDatabaseContainer container) : IAsyncLife
     private static string NewDatabaseName() => "t" + Guid.NewGuid().ToString("N");
 }
 
-public sealed class PostgreSqlFixture() : DatabaseFixture(new PostgreSqlBuilder("postgres:17-alpine").Build())
+// Every test class shares this server, and each host keeps its own connection pool.
+public sealed class PostgreSqlFixture()
+    : DatabaseFixture(new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=1000").Build())
 {
     public override DatabaseProvider Provider => DatabaseProvider.PostgreSql;
 

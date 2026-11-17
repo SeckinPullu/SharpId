@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using SharpId.Application.Abstractions.Persistence;
+using SharpId.Application.Common;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Api.IntegrationTests.Infrastructure;
@@ -21,6 +22,12 @@ internal sealed class ForgetfulUserRepository(IUserRepository inner) : IUserRepo
 
     public Task<User?> FindByIdAsync(object id, CancellationToken cancellationToken = default) =>
         inner.FindByIdAsync(id, cancellationToken);
+
+    public Task<User?> FindWithRolesAsync(Guid id, CancellationToken cancellationToken = default) =>
+        inner.FindWithRolesAsync(id, cancellationToken);
+
+    public Task<Page<User>> ListAsync(string? email, string? role, PageRequest page, CancellationToken cancellationToken = default) =>
+        inner.ListAsync(email, role, page, cancellationToken);
 
     public Task AddAsync(User entity, CancellationToken cancellationToken = default) => inner.AddAsync(entity, cancellationToken);
 

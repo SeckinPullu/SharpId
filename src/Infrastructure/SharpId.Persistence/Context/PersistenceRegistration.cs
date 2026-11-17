@@ -31,6 +31,7 @@ public static class PersistenceRegistration
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IRoleRepository, RoleRepository>();
         services.AddScoped<IServerKeyRepository, ServerKeyRepository>();
         services.AddScoped<ILogEntryRepository, LogEntryRepository>();
         services.AddHostedService<DatabaseMigrationService>();

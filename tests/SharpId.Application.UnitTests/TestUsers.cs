@@ -2,16 +2,20 @@ using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;
 
-/// <summary>Builds users with profile data, which no Domain method writes yet.</summary>
+/// <summary>Builds users with profile data and roles, and a fixed update time that only the database would set.</summary>
 internal static class TestUsers
 {
-    public static User With(string? firstName = null, string? lastName = null, string? phoneNumber = null, bool active = true)
+    public static User With(
+        string? firstName = null, string? lastName = null, string? phoneNumber = null, bool active = true, params string[] roles)
     {
         var user = User.Register("ada@example.com", "hash");
-        Set(user, nameof(User.FirstName), firstName);
-        Set(user, nameof(User.LastName), lastName);
-        Set(user, nameof(User.PhoneNumber), phoneNumber);
-        Set(user, nameof(User.UpdatedAt), new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero));
+        user.UpdateProfile(firstName, lastName, phoneNumber);
+        typeof(User).GetProperty(nameof(User.UpdatedAt))!.SetValue(user, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero));
+
+        foreach (var role in roles)
+        {
+            user.AssignRole(Role.Create(role, description: null));
+        }
 
         if (!active)
         {
@@ -20,6 +24,4 @@ internal static class TestUsers
 
         return user;
     }
-
-    private static void Set(User user, string property, object? value) => typeof(User).GetProperty(property)!.SetValue(user, value);
 }

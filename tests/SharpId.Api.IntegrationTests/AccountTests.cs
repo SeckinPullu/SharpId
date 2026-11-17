@@ -444,7 +444,7 @@ public abstract partial class AccountTests(DatabaseFixture database)
 }
 
 public sealed class PostgreSqlAccountTests(PostgreSqlFixture database)
-    : AccountTests(database), IClassFixture<PostgreSqlFixture>;
+    : AccountTests(database);
 
 public sealed class SqlServerAccountTests(SqlServerFixture database)
-    : AccountTests(database), IClassFixture<SqlServerFixture>;
+    : AccountTests(database);

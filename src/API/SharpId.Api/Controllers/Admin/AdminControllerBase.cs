@@ -19,4 +19,7 @@ public abstract class AdminControllerBase : ControllerBase
         result.IsSuccess ? Ok(result.Value) : Failure(result);
 
     private protected ActionResult Failure(Result result) => ApiProblems.From(HttpContext, result.Errors);
+
+    /// <summary>204 for a write that returns nothing, or its failure.</summary>
+    private protected IActionResult Done(Result result) => result.IsSuccess ? NoContent() : Failure(result);
 }

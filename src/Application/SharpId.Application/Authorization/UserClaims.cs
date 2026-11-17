@@ -22,6 +22,17 @@ public static class UserClaims
         Email, EmailVerified, GivenName, FamilyName, Name, UpdatedAt, PhoneNumber, PhoneNumberVerified,
     };
 
+    /// <summary>The user's role names, which access tokens alone carry, whatever the scopes.</summary>
+    public const string Role = "role";
+
+    /// <summary>The names of the user's roles in name order; the user must be read with their roles.</summary>
+    public static IReadOnlyList<string> RolesOf(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return [.. user.Roles.Select(role => role.Name).Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>The claims beyond <c>sub</c> that the scopes release, never meant for access tokens.</summary>
     public static IReadOnlyList<UserClaim> For(User user, IReadOnlyCollection<string> scopes)
     {

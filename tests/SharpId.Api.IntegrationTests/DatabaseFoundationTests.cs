@@ -234,7 +234,7 @@ public abstract class DatabaseFoundationTests(DatabaseFixture database)
 }
 
 public sealed class PostgreSqlFoundationTests(PostgreSqlFixture database)
-    : DatabaseFoundationTests(database), IClassFixture<PostgreSqlFixture>;
+    : DatabaseFoundationTests(database);
 
 public sealed class SqlServerFoundationTests(SqlServerFixture database)
-    : DatabaseFoundationTests(database), IClassFixture<SqlServerFixture>;
+    : DatabaseFoundationTests(database);

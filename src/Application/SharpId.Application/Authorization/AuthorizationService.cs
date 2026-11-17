@@ -100,7 +100,8 @@ public sealed class AuthorizationService(
             request.Scopes,
             consentId,
             request.Session!.AuthenticatedAt,
-            UserClaims.For(user, request.Scopes)));
+            UserClaims.For(user, request.Scopes),
+            UserClaims.RolesOf(user)));
     }
 
     private AuthorizationRejected UnsupportedClient(string clientId)
@@ -123,5 +124,5 @@ public sealed class AuthorizationService(
     }
 
     private async Task<User?> FindActiveUserAsync(UserSession? session, CancellationToken cancellationToken) =>
-        session is null ? null : await users.FindByIdAsync(session.UserId, cancellationToken) is { IsActive: true } user ? user : null;
+        session is null ? null : await users.FindWithRolesAsync(session.UserId, cancellationToken) is { IsActive: true } user ? user : null;
 }

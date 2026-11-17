@@ -10,7 +10,15 @@ public sealed record UserDto
 
     public string? LastName { get; init; }
 
+    public string? PhoneNumber { get; init; }
+
     public bool EmailConfirmed { get; init; }
 
     public bool IsActive { get; init; }
+
+    public bool HasPassword { get; init; }
+
+    public DateTimeOffset CreatedAt { get; init; }
+
+    public DateTimeOffset UpdatedAt { get; init; }
 }

@@ -25,7 +25,11 @@ public sealed record AuthorizationGrant(
     IReadOnlyCollection<string> Scopes,
     string? ConsentId,
     DateTimeOffset? AuthenticatedAt,
-    IReadOnlyList<UserClaim> IdentityClaims);
+    IReadOnlyList<UserClaim> IdentityClaims,
+    IReadOnlyList<string> Roles);
+
+/// <summary>What a code or refresh exchange puts in the new tokens: identity claims, and roles for the access token.</summary>
+public sealed record UserTokenClaims(IReadOnlyList<UserClaim> IdentityClaims, IReadOnlyList<string> Roles);
 
 public static class AuthorizationErrors
 {

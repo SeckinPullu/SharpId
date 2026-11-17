@@ -18,20 +18,31 @@ public sealed class TokenServiceTests
     public async Task An_exchange_returns_the_claims_the_user_has_now()
     {
         var user = TestUsers.With("Ada", "Lovelace");
-        _users.FindByIdAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.FindWithRolesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
 
         var claims = await Service().ExchangeForUserAsync(user.Id, ClientId, [StandardScopes.OpenId, StandardScopes.Profile], Cancellation);
 
         Assert.NotNull(claims);
-        Assert.Contains(claims, claim => claim is { Type: UserClaims.GivenName, Value: "Ada" });
-        Assert.DoesNotContain(claims, claim => claim.Type == UserClaims.Email);
+        Assert.Contains(claims.IdentityClaims, claim => claim is { Type: UserClaims.GivenName, Value: "Ada" });
+        Assert.DoesNotContain(claims.IdentityClaims, claim => claim.Type == UserClaims.Email);
+    }
+
+    [Fact]
+    public async Task An_exchange_returns_the_roles_the_user_holds_now_in_name_order()
+    {
+        var user = TestUsers.With(roles: ["writer", "admin"]);
+        _users.FindWithRolesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+
+        var claims = await Service().ExchangeForUserAsync(user.Id, ClientId, [StandardScopes.OpenId], Cancellation);
+
+        Assert.Equal(["admin", "writer"], claims!.Roles);
     }
 
     [Fact]
     public async Task An_exchange_for_an_inactive_user_is_refused()
     {
         var user = TestUsers.With(active: false);
-        _users.FindByIdAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        _users.FindWithRolesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
 
         Assert.Null(await Service().ExchangeForUserAsync(user.Id, ClientId, [StandardScopes.OpenId], Cancellation));
     }
@@ -39,7 +50,7 @@ public sealed class TokenServiceTests
     [Fact]
     public async Task An_exchange_for_a_deleted_user_is_refused()
     {
-        _users.FindByIdAsync(Arg.Any<object>(), Arg.Any<CancellationToken>()).Returns((User?)null);
+        _users.FindWithRolesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((User?)null);
 
         Assert.Null(await Service().ExchangeForUserAsync(Guid.NewGuid(), ClientId, [StandardScopes.OpenId], Cancellation));
     }
