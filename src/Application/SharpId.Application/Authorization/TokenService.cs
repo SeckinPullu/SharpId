@@ -7,20 +7,20 @@ namespace SharpId.Application.Authorization;
 /// <summary>Decides token endpoint requests: code and refresh token exchanges for users, and client credentials.</summary>
 public sealed class TokenService(IUserRepository users, ILogger<TokenService> logger)
 {
-    /// <summary>Fresh identity claims for a code or refresh token exchange, or null when the user can no longer sign in.</summary>
-    public async Task<IReadOnlyList<UserClaim>?> ExchangeForUserAsync(
+    /// <summary>Fresh claims and roles for a code or refresh token exchange, or null when the user can no longer sign in.</summary>
+    public async Task<UserTokenClaims?> ExchangeForUserAsync(
         Guid userId, string clientId, IReadOnlyCollection<string> scopes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scopes);
 
-        if (await users.FindByIdAsync(userId, cancellationToken) is not { IsActive: true } user)
+        if (await users.FindWithRolesAsync(userId, cancellationToken) is not { IsActive: true } user)
         {
             logger.LogInformation("Token exchange refused for user {UserId} and client {ClientId}; the user can no longer sign in", userId, clientId);
 
             return null;
         }
 
-        return UserClaims.For(user, scopes);
+        return UserClaims.ForTokens(user, scopes);
     }
 
     /// <summary>Approves a client credentials request unless it asks for scopes that describe a user.</summary>

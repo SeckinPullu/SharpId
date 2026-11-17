@@ -22,6 +22,14 @@ public static class UserClaims
         Email, EmailVerified, GivenName, FamilyName, Name, UpdatedAt, PhoneNumber, PhoneNumberVerified,
     };
 
+    /// <summary>The identity claims the scopes release and the user's role names; the user must be read with their roles.</summary>
+    public static UserTokenClaims ForTokens(User user, IReadOnlyCollection<string> scopes)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return new UserTokenClaims(For(user, scopes), [.. user.RolesByName().Select(role => role.Name)]);
+    }
+
     /// <summary>The claims beyond <c>sub</c> that the scopes release, never meant for access tokens.</summary>
     public static IReadOnlyList<UserClaim> For(User user, IReadOnlyCollection<string> scopes)
     {

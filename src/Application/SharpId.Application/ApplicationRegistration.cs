@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using SharpId.Application.Authorization;
 using SharpId.Application.Bootstrap;
 using SharpId.Application.Clients;
+using SharpId.Application.Roles;
 using SharpId.Application.Scopes;
 using SharpId.Application.Users;
 
@@ -20,12 +21,18 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<SignInRequest>, SignInRequestValidator>();
         services.AddSingleton<IValidator<ClientRequest>, ClientRequestValidator>();
         services.AddSingleton<IValidator<ScopeRequest>, ScopeRequestValidator>();
+        services.AddSingleton<IValidator<RoleRequest>, RoleRequestValidator>();
+        services.AddSingleton<IValidator<CreateUserRequest>, CreateUserRequestValidator>();
+        services.AddSingleton<IValidator<UpdateUserRequest>, UpdateUserRequestValidator>();
+        services.AddSingleton<IValidator<SetPasswordRequest>, SetPasswordRequestValidator>();
         services.AddScoped<UserService>();
         services.AddScoped<AuthorizationService>();
         services.AddScoped<TokenService>();
         services.AddScoped<ClientService>();
         services.AddScoped<ScopeService>();
         services.AddScoped<BootstrapService>();
+        services.AddScoped<RoleService>();
+        services.AddScoped<UserManagementService>();
         services.TryAddSingleton(TimeProvider.System);
 
         return services;

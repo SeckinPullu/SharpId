@@ -42,7 +42,7 @@ public static class OpenIdConnectServerRegistration
                 server.RegisterScopes([.. StandardScopes.All, AdminApi.Scope]);
                 server.RegisterClaims(
                     Claims.Subject, Claims.Email, Claims.EmailVerified, Claims.GivenName, Claims.FamilyName,
-                    Claims.Name, Claims.UpdatedAt, Claims.PhoneNumber, Claims.PhoneNumberVerified, Claims.AuthenticationTime);
+                    Claims.Name, Claims.UpdatedAt, Claims.PhoneNumber, Claims.PhoneNumberVerified, Claims.AuthenticationTime, Claims.Role);
 
                 // Resource servers validate access tokens with JWKS alone.
                 server.DisableAccessTokenEncryption();
@@ -77,6 +77,7 @@ public static class OpenIdConnectServerRegistration
         services.AddSingleton<IConfigureOptions<OpenIddictServerAspNetCoreOptions>, TransportSecuritySetup>();
         services.AddScoped<IClientDirectory, OpenIddictClientDirectory>();
         services.AddScoped<IConsentStore, OpenIddictConsentStore>();
+        services.AddScoped<IUserGrantStore, OpenIddictUserGrantStore>();
         services.AddScoped<IClientRegistry, OpenIddictClientRegistry>();
         services.AddScoped<IScopeRegistry, OpenIddictScopeRegistry>();
 

@@ -567,7 +567,7 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
 }
 
 public sealed class PostgreSqlTokenLifecycleTests(PostgreSqlFixture database)
-    : TokenLifecycleTests(database), IClassFixture<PostgreSqlFixture>;
+    : TokenLifecycleTests(database);
 
 public sealed class SqlServerTokenLifecycleTests(SqlServerFixture database)
-    : TokenLifecycleTests(database), IClassFixture<SqlServerFixture>;
+    : TokenLifecycleTests(database);

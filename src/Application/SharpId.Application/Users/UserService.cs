@@ -56,12 +56,8 @@ public sealed class UserService(
         var user = User.Register(request.Email!, passwordHasher.Hash(request.Password!));
         await users.AddAsync(user, cancellationToken);
 
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        // Another request registered the same address between the check and the save.
-        catch (UniqueConstraintViolationException)
+        // Another request may register the same address between the check and the save.
+        if (!await unitOfWork.TrySaveUniqueAsync(cancellationToken))
         {
             return Result.Failure<UserDto>(UserErrors.EmailTaken);
         }
@@ -87,6 +83,15 @@ public sealed class UserService(
         {
             passwordHasher.SimulateVerification(request.Password!);
             logger.LogInformation("Sign-in failed for an unknown email");
+
+            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
+        }
+
+        // Fails like an unknown email, so a user created without a password cannot be told apart.
+        if (user.PasswordHash is null)
+        {
+            passwordHasher.SimulateVerification(request.Password!);
+            logger.LogInformation("Sign-in failed for user {UserId}, who has no password", user.Id);
 
             return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
         }

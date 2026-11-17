@@ -79,7 +79,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Endpoints: `/connect/authorize`, `/connect/token`, `/connect/userinfo`, `/connect/endsession`, `/.well-known/openid-configuration` and `/.well-known/jwks`.
 - Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
 - Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes, left out when those scopes have none. `aud` arrives with Slice 7 and `role` with Slice 7b.
-- `role` lists the user's roles in the access token only, never in the `id_token` or `userinfo`, and code and refresh exchanges read it again. Client Credentials tokens carry no `role`.
+- `role` lists the user's roles in the access token only, never in the `id_token` or `userinfo`, and code and refresh exchanges read it again. It is always a JSON array, even with one role, and is left out for a user without roles. Client Credentials tokens carry no `role`.
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
 - Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days (`Tokens__RefreshTokenLifetime`, 1 hour to 90 days, longer than the access token). Startup fails outside these ranges.
 - Refresh tokens are issued only for the `offline_access` scope and only to clients with the `refresh_token` grant permission, public clients included. `offline_access` goes through consent like any other scope, without requiring `prompt=consent`.
@@ -196,13 +196,17 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 ### Users and roles
 
-- A user is created with email, an optional password, first name, last name and phone; without a password the user cannot sign in. `PUT` changes profile and email, `POST .../password` sets a password, `.../activate` and `.../deactivate` toggle the user, and delete removes the user with their authorizations and tokens. Passwords follow the registration rules.
-- New users and changed emails are always unconfirmed, and the Admin API cannot mark an email confirmed.
-- Setting a password or deactivating revokes no tokens: exchanges and `userinfo` already reject inactive users, and Slice 9 decides whether a new password ends sessions.
-- Users are listed in `Id` order and filtered by exact email through the blind index (`?email=`) or by role (`?role=`).
-- A role has a `name`, unique ignoring case and matching `^[a-z0-9][a-z0-9._:-]{0,63}$`, and a `description`. The name never changes. Role names are not personal data and are stored in plain text. Users hold roles through a `UserRoles` table.
+- A user is created active with email, an optional password, first name, last name and phone, also while registration is off; no email is sent. Without a password the stored hash is null, and signing in fails the same way as for an unknown email. Passwords follow the registration rules.
+- First and last names are trimmed, at most 100 characters and free of control characters; phone numbers use E.164 (`+905551234567`). Blank values are stored as null.
+- `PUT /api/v1/users/{id}` replaces email, first name, last name and phone, so a left-out value clears it. An email another user holds answers 409. New users and changed emails are always unconfirmed, and the Admin API cannot mark an email confirmed; an email that differs only in case keeps its confirmation.
+- `POST .../password` sets a password and `.../activate` and `.../deactivate` toggle the user. No call removes a password or forces a change at the next sign-in. Setting a password or deactivating revokes no tokens: exchanges and `userinfo` already reject inactive users, and Slice 9 decides whether a new password ends sessions.
+- Delete removes the user's authorizations and tokens first and then the user, so a failure leaves no orphaned consent and a retry is safe.
+- A user reads as `id`, `email`, `emailConfirmed`, `firstName`, `lastName`, `phoneNumber`, `isActive`, `hasPassword`, `createdAt` and `updatedAt`; roles are read through their own endpoint.
+- Users are listed in `Id` order and filtered by exact email through the blind index (`?email=`) and by role (`?role=`); the filters combine, and an unknown role gives an empty list.
+- A role reads as `name`, `description`, `createdAt` and `updatedAt`. Its `name` is unique and matches `^[a-z0-9][a-z0-9._:-]{0,63}$`, so a lookup with any other name finds nothing on every provider, and the `description` has at most 1000 characters. The name never changes. Role names are not personal data and are stored in plain text. Users hold roles through a `UserRoles` table, without a limit per user; many roles make access tokens larger.
 - Deleting a role removes it from every user; access tokens already issued keep it until they expire.
-- Endpoints: `/api/v1/roles` (list, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles`, and idempotent `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`.
+- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role.
+- Roles are managed through the Admin API only; the bootstrap declares none.
 
 ### Conventions
 

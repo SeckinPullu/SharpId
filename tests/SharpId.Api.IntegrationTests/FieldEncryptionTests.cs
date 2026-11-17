@@ -187,7 +187,7 @@ public abstract class FieldEncryptionTests(DatabaseFixture database)
 }
 
 public sealed class PostgreSqlFieldEncryptionTests(PostgreSqlFixture database)
-    : FieldEncryptionTests(database), IClassFixture<PostgreSqlFixture>;
+    : FieldEncryptionTests(database);
 
 public sealed class SqlServerFieldEncryptionTests(SqlServerFixture database)
-    : FieldEncryptionTests(database), IClassFixture<SqlServerFixture>;
+    : FieldEncryptionTests(database);

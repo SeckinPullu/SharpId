@@ -775,7 +775,7 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
 }
 
 public sealed class PostgreSqlOpenIdConnectTests(PostgreSqlFixture database)
-    : OpenIdConnectTests(database), IClassFixture<PostgreSqlFixture>;
+    : OpenIdConnectTests(database);
 
 public sealed class SqlServerOpenIdConnectTests(SqlServerFixture database)
-    : OpenIdConnectTests(database), IClassFixture<SqlServerFixture>;
+    : OpenIdConnectTests(database);

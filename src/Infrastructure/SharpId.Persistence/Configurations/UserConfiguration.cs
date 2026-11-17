@@ -20,6 +20,14 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.FirstName).IsEncrypted("User.FirstName");
         builder.Property(user => user.LastName).IsEncrypted("User.LastName");
         builder.Property(user => user.PhoneNumber).IsEncrypted("User.PhoneNumber");
-        builder.Property(user => user.PasswordHash).IsRequired();
+        builder.Property(user => user.PasswordHash);
+
+        // Deleting either side deletes the assignment, so a deleted role leaves every user at once.
+        builder.HasMany(user => user.Roles).WithMany().UsingEntity(
+            "UserRoles",
+            role => role.HasOne(typeof(Role)).WithMany().HasForeignKey("RoleId").OnDelete(DeleteBehavior.Cascade),
+            user => user.HasOne(typeof(User)).WithMany().HasForeignKey("UserId").OnDelete(DeleteBehavior.Cascade),
+            assignment => assignment.HasKey("UserId", "RoleId"));
+        builder.Navigation(user => user.Roles).HasField("_roles");
     }
 }

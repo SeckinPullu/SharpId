@@ -97,6 +97,21 @@ docker compose -f docker-compose.dev.yml logs -f sharpid
 5. Without a token, `curl -i http://localhost:8080/api/v1/clients` answers 401 with problem details.
 6. Scalar lists the Admin API at `http://localhost:8080/scalar`; paste the token from `admin` as the bearer token to try requests.
 
+### Users and roles
+
+1. Create a role and give it to the user you registered with `login`; the user's ID comes from the email filter:
+
+   ```bash
+   python dev/oidc.py admin POST /api/v1/roles '{"name": "editor", "description": "Edits content"}'
+   python dev/oidc.py admin GET "/api/v1/users?email=you@example.com"
+   python dev/oidc.py admin PUT /api/v1/users/<id>/roles/editor
+   ```
+
+2. `refresh` returns an access token whose `role` is `["editor"]`; the `id_token` and `userinfo` have no `role`.
+3. `admin DELETE /api/v1/users/<id>/roles/editor`, then `refresh` again: the new access token has no `role`.
+4. `admin POST /api/v1/users '{"email": "nopass@example.com"}'` creates a user without a password, who cannot sign in until `admin POST /api/v1/users/<id>/password '{"password": "Sharp-Id-2026"}'` sets one.
+5. `admin POST /api/v1/users/<id>/deactivate` makes the next `refresh` of that user fail with `invalid_grant`.
+
 ### Logout
 
 `logout` shows the sign-out page; after **Sign out** the browser returns to `http://localhost:5555/signed-out` and the terminal prints the echoed `state`.

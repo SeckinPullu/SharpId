@@ -195,6 +195,18 @@ public sealed class UserServiceTests
         _hasher.DidNotReceiveWithAnyArgs().SimulateVerification(default!);
     }
 
+    [Fact]
+    public async Task Sign_in_for_a_user_without_a_password_fails_like_an_unknown_email()
+    {
+        _users.FindByEmailAsync(Email, Arg.Any<CancellationToken>()).Returns(User.Create(Email, passwordHash: null));
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        _hasher.Received(1).SimulateVerification(Password);
+        _hasher.DidNotReceiveWithAnyArgs().Verify(default!, default!);
+    }
+
     private User GivenUser(PasswordVerification verification)
     {
         var user = User.Register(Email, StoredHash);

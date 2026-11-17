@@ -24,6 +24,10 @@ _Avoid_: Admin user, superuser
 A client listed in the bootstrap configuration, created on start when missing and left as it is when present.
 _Avoid_: Seeded client, static client
 
+**Role**:
+A named permission a user holds, listed in access tokens under the `role` claim; its name never changes.
+_Avoid_: Group, permission, claim
+
 **Personal data**:
 User values encrypted at rest, such as email and phone.
 _Avoid_: PII, sensitive fields

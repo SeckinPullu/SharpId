@@ -25,7 +25,10 @@ public sealed record AuthorizationGrant(
     IReadOnlyCollection<string> Scopes,
     string? ConsentId,
     DateTimeOffset? AuthenticatedAt,
-    IReadOnlyList<UserClaim> IdentityClaims);
+    UserTokenClaims Claims);
+
+/// <summary>What the tokens say about the user: identity claims for the id_token, and roles for the access token.</summary>
+public sealed record UserTokenClaims(IReadOnlyList<UserClaim> IdentityClaims, IReadOnlyList<string> Roles);
 
 public static class AuthorizationErrors
 {
