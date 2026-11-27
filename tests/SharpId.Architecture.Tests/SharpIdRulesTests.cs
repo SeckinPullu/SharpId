@@ -121,6 +121,24 @@ public sealed class SharpIdRulesTests
         Assert.DoesNotContain("SharpId.Infrastructure.Caching.FixtureCacheService", SharpIdRules.DistributedCacheUsers(Fixtures));
 
     [Fact]
+    public void MailKit_rule_detects_a_service_outside_the_email_namespace() =>
+        Assert.Contains("SharpId.Infrastructure.Jobs.MimeConsumer", SharpIdRules.MailKitUsers(Fixtures));
+
+    [Fact]
+    public void MailKit_rule_accepts_the_email_namespace() =>
+        Assert.DoesNotContain("SharpId.Infrastructure.Email.FixtureMailer", SharpIdRules.MailKitUsers(Fixtures));
+
+    [Fact]
+    public void Abstraction_rule_detects_an_implementation_of_an_application_interface_outside_the_abstractions() =>
+        Assert.Contains(
+            "SharpId.Infrastructure.Jobs.MisplacedSender", SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions(Fixtures));
+
+    [Fact]
+    public void Abstraction_rule_accepts_an_implementation_of_an_abstraction() =>
+        Assert.DoesNotContain(
+            "SharpId.Infrastructure.Jobs.FixtureSender", SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions(Fixtures));
+
+    [Fact]
     public void DbContext_placement_rule_detects_a_misplaced_context() =>
         Assert.Contains("SharpId.Persistence.Data.RogueDbContext", SharpIdRules.MisplacedDbContexts(Fixtures));
 

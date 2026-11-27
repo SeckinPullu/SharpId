@@ -109,6 +109,17 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["EntryLifetime"], With(("Cache__EntryLifetime", "02:00:00")));
 
     [Fact]
+    public Task Required_email_confirmation_without_a_provider_stops_startup() =>
+        AssertStartupFailsAsync(
+            ["RequireConfirmation needs an email provider that sends, such as Smtp."], With(("Email__RequireConfirmation", "true")));
+
+    [Fact]
+    public Task The_smtp_provider_without_a_host_or_sender_stops_startup_without_echoing_the_password() =>
+        AssertStartupFailsAsync(
+            ["Smtp:Host is required for the Smtp email provider.", "From:Address is required for the Smtp email provider."],
+            With(("Email__Provider", "Smtp"), ("Email__Smtp__Password", Secret)));
+
+    [Fact]
     public Task Unreachable_database_stops_startup_while_auto_migration_is_on() =>
         AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], With());
 

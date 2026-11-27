@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace SharpId.Application.Authorization;
 
 /// <summary>A validated authorization request, reduced to what SharpId decides on.</summary>
@@ -18,9 +20,17 @@ public sealed record AuthorizationRequest
 /// <summary>The <c>prompt</c> values of an authorization request that SharpId acts on.</summary>
 public readonly record struct RequestedPrompts(bool None, bool Login, bool Consent);
 
-/// <summary>The user behind the session cookie and when they last entered their password.</summary>
-public sealed record UserSession(Guid UserId, DateTimeOffset? AuthenticatedAt)
+/// <summary>The user behind the session cookie, when they last entered their password, and the security stamp they signed in with.</summary>
+public sealed record UserSession(Guid UserId, DateTimeOffset? AuthenticatedAt, string SecurityStamp)
 {
+    // Leaves the stamp out of ToString, since it is security state.
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"UserId = {UserId}, AuthenticatedAt = {AuthenticatedAt}");
+
+        return true;
+    }
+
     /// <summary>True when the password was entered longer than <paramref name="maxAge"/> ago, or at an unknown time.</summary>
     public bool IsOlderThan(TimeSpan maxAge, DateTimeOffset now) => AuthenticatedAt is not { } authenticatedAt || now - authenticatedAt > maxAge;
 

@@ -278,6 +278,126 @@ public sealed class OptionsValidationTests
             new CacheOptions { EntryLifetime = TimeSpan.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture) },
             nameof(CacheOptions.EntryLifetime));
 
+    [Fact]
+    public void Email_options_default_to_no_provider_and_optional_confirmation()
+    {
+        var options = new EmailOptions();
+
+        Assert.Empty(Validate(options));
+        Assert.Equal(EmailProvider.None, options.Provider);
+        Assert.False(options.Enabled);
+        Assert.False(options.RequireConfirmation);
+        Assert.Equal(587, options.Smtp.Port);
+        Assert.Null(options.Smtp.Security);
+        Assert.Equal(SmtpSecurity.StartTls, options.Smtp.ResolvedSecurity);
+        Assert.Null(options.From.Name);
+        Assert.Equal(TimeSpan.FromHours(24), options.ConfirmationTokenLifetime);
+        Assert.Equal(TimeSpan.FromHours(1), options.PasswordResetTokenLifetime);
+    }
+
+    [Fact]
+    public void Email_options_accept_smtp_with_a_host_and_a_sender() =>
+        Assert.Empty(Validate(Smtp()));
+
+    [Fact]
+    public void Email_options_reject_required_confirmation_without_a_provider() =>
+        AssertInvalid(new EmailOptions { RequireConfirmation = true }, nameof(EmailOptions.RequireConfirmation));
+
+    [Fact]
+    public void Email_options_accept_required_confirmation_with_smtp()
+    {
+        var options = Smtp();
+        options.RequireConfirmation = true;
+
+        Assert.Empty(Validate(options));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public void Email_options_require_a_host_for_smtp(string? host)
+    {
+        var options = Smtp();
+        options.Smtp.Host = host;
+
+        AssertInvalid(options, nameof(EmailOptions.Smtp));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-an-address")]
+    public void Email_options_require_a_valid_sender_for_smtp(string? address)
+    {
+        var options = Smtp();
+        options.From.Address = address;
+
+        AssertInvalid(options, nameof(EmailOptions.From));
+    }
+
+    [Fact]
+    public void Email_options_reject_a_sender_name_with_control_characters()
+    {
+        var options = Smtp();
+        options.From.Name = "Acme\r\nBcc: x@example.com";
+
+        AssertInvalid(options, nameof(EmailOptions.From));
+    }
+
+    [Theory]
+    [InlineData(587, null, SmtpSecurity.StartTls)]
+    [InlineData(25, null, SmtpSecurity.StartTls)]
+    [InlineData(465, null, SmtpSecurity.SslOnConnect)]
+    [InlineData(465, SmtpSecurity.Auto, SmtpSecurity.Auto)]
+    [InlineData(465, SmtpSecurity.None, SmtpSecurity.None)]
+    [InlineData(1025, SmtpSecurity.None, SmtpSecurity.None)]
+    [InlineData(587, SmtpSecurity.SslOnConnect, SmtpSecurity.SslOnConnect)]
+    public void Smtp_security_defaults_by_port_and_an_explicit_setting_wins(int port, SmtpSecurity? security, SmtpSecurity expected) =>
+        Assert.Equal(expected, new SmtpOptions { Port = port, Security = security }.ResolvedSecurity);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(65536)]
+    public void Email_options_reject_a_port_out_of_range(int port)
+    {
+        var options = Smtp();
+        options.Smtp.Port = port;
+
+        AssertInvalid(options, nameof(EmailOptions.Smtp));
+    }
+
+    [Fact]
+    public void Email_options_reject_an_undefined_provider_or_security()
+    {
+        AssertInvalid(new EmailOptions { Provider = (EmailProvider)99 }, nameof(EmailOptions.Provider));
+
+        var options = Smtp();
+        options.Smtp.Security = (SmtpSecurity)99;
+        AssertInvalid(options, nameof(EmailOptions.Smtp));
+    }
+
+    [Theory]
+    [InlineData("00:59:59")]
+    [InlineData("7.00:00:01")]
+    public void Email_options_reject_a_confirmation_lifetime_out_of_range(string lifetime) =>
+        AssertInvalid(
+            new EmailOptions { ConfirmationTokenLifetime = TimeSpan.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture) },
+            nameof(EmailOptions.ConfirmationTokenLifetime));
+
+    [Theory]
+    [InlineData("00:04:59")]
+    [InlineData("1.00:00:01")]
+    public void Email_options_reject_a_reset_lifetime_out_of_range(string lifetime) =>
+        AssertInvalid(
+            new EmailOptions { PasswordResetTokenLifetime = TimeSpan.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture) },
+            nameof(EmailOptions.PasswordResetTokenLifetime));
+
+    private static EmailOptions Smtp() => new()
+    {
+        Provider = EmailProvider.Smtp,
+        From = { Address = "no-reply@example.com" },
+        Smtp = { Host = "smtp.example.com" },
+    };
+
     private static List<ValidationResult> Validate(object options)
     {
         var results = new List<ValidationResult>();

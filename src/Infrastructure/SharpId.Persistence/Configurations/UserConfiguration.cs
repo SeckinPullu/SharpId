@@ -22,6 +22,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.PhoneNumber).IsEncrypted("User.PhoneNumber");
         builder.Property(user => user.PasswordHash);
 
+        // Compared on every authorize request; never cached, and not personal data.
+        builder.Property(user => user.SecurityStamp).IsRequired().HasMaxLength(User.SecurityStampMaxLength);
+
         // Deleting either side deletes the assignment, so a deleted role leaves every user at once.
         builder.HasMany(user => user.Roles).WithMany().UsingEntity(
             "UserRoles",
@@ -29,5 +32,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
             user => user.HasOne(typeof(User)).WithMany().HasForeignKey("UserId").OnDelete(DeleteBehavior.Cascade),
             assignment => assignment.HasKey("UserId", "RoleId"));
         builder.Navigation(user => user.Roles).HasField("_roles");
+
+        // Loaded with every user, so the Domain methods that drop tokens always see them.
+        builder.HasMany(user => user.Tokens).WithOne().HasForeignKey(UserTokenConfiguration.UserIdColumn).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(user => user.Tokens).HasField("_tokens").AutoInclude();
     }
 }

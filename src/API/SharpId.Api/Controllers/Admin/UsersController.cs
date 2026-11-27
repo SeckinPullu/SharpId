@@ -7,7 +7,7 @@ namespace SharpId.Api.Controllers.Admin;
 
 /// <summary>Manages the users of the deployment and the roles they hold.</summary>
 [Route("users")]
-public sealed class UsersController(UserManagementService users) : AdminControllerBase
+public sealed class UsersController(UserManagementService users, AccountEmailService emails) : AdminControllerBase
 {
     /// <summary>Lists users in ID order, optionally only the one with an exact email or the holders of a role.</summary>
     [HttpGet]
@@ -45,12 +45,29 @@ public sealed class UsersController(UserManagementService users) : AdminControll
     public async Task<ActionResult<UserDto>> Update(Guid id, UpdateUserRequest request, CancellationToken cancellationToken) =>
         Respond(await users.UpdateAsync(id, request, cancellationToken));
 
+    /// <summary>Sets a new password, which ends the user's sessions and revokes their tokens; consents stay.</summary>
     [HttpPost("{id:guid}/password")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetPassword(Guid id, SetPasswordRequest request, CancellationToken cancellationToken) =>
         NoContentOrFailure(await users.SetPasswordAsync(id, request, cancellationToken));
+
+    /// <summary>Sends a new confirmation link at once, replacing the previous one.</summary>
+    [HttpPost("{id:guid}/send-confirmation")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SendConfirmation(Guid id, CancellationToken cancellationToken) =>
+        NoContentOrFailure(await emails.SendConfirmationAsync(id, cancellationToken));
+
+    /// <summary>Sends a new password reset link at once; for a user without a password it works as an invitation.</summary>
+    [HttpPost("{id:guid}/send-password-reset")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SendPasswordReset(Guid id, CancellationToken cancellationToken) =>
+        NoContentOrFailure(await emails.SendPasswordResetAsync(id, cancellationToken));
 
     [HttpPost("{id:guid}/activate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

@@ -36,6 +36,12 @@ public sealed class MappingTests
     }
 
     [Fact]
+    public void The_dto_leaves_out_the_security_stamp_and_tokens() =>
+        Assert.DoesNotContain(
+            typeof(UserDto).GetProperties(),
+            property => property.Name is nameof(User.SecurityStamp) or nameof(User.Tokens) or nameof(User.PasswordHash));
+
+    [Fact]
     public void Role_maps_to_its_dto() =>
         Assert.Equal("admin", Role.Create("admin", "Admins").Adapt<RoleDto>(ApplicationRegistration.CreateMappingConfig()).Name);
 }

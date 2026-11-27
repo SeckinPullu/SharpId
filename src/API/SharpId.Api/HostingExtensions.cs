@@ -14,6 +14,7 @@ using SharpId.Application.Options;
 using SharpId.Infrastructure.BackgroundJobs;
 using SharpId.Infrastructure.Bootstrap;
 using SharpId.Infrastructure.Caching;
+using SharpId.Infrastructure.Email;
 using SharpId.Infrastructure.Logging;
 using SharpId.Infrastructure.OpenIdConnect;
 using SharpId.Infrastructure.Security;
@@ -44,17 +45,21 @@ internal static class HostingExtensions
             .AddValidatedOptions<BrandingOptions>(builder.Configuration, BrandingOptions.SectionName)
             .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName)
             .AddValidatedOptions<BootstrapOptions>(builder.Configuration, BootstrapOptions.SectionName)
-            .AddValidatedOptions<ApiDocsOptions>(builder.Configuration, ApiDocsOptions.SectionName);
+            .AddValidatedOptions<ApiDocsOptions>(builder.Configuration, ApiDocsOptions.SectionName)
+            .AddValidatedOptions<EmailOptions>(builder.Configuration, EmailOptions.SectionName);
 
         // Application services and views take plain options, since Application stays free of Microsoft.Extensions.Options.
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<RegistrationOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BrandingOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<ServerOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BootstrapOptions>>().Value);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<EmailOptions>>().Value);
 
         builder.Services.AddSharpIdLogging(builder.Configuration);
         builder.Services.AddFieldEncryption();
         builder.Services.AddPasswordHashing();
+        builder.Services.AddUserTokens();
+        builder.Services.AddEmail();
         builder.Services.AddPersistence();
         builder.Services.AddCache();
         builder.Services.AddApplication();
@@ -68,6 +73,7 @@ internal static class HostingExtensions
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);
         builder.Services.AddForwardedHeaders();
         builder.Services.AddSessionCookie();
+        builder.Services.AddSingleton<ConfirmationTickets>();
         builder.Services.AddAntiforgery();
         builder.Services.AddOptions<AntiforgeryOptions>()
             .Configure<IOptions<ServerOptions>>((options, server) => ApplyCookiePolicy(options.Cookie, AntiforgeryCookie, server.Value));
@@ -103,16 +109,21 @@ internal static class HostingExtensions
         app.UseAuthorization();
         app.MapControllers();
         app.MapApiDocs();
-        app.Lifetime.ApplicationStarted.Register(() => WarnAboutInsecureSettings(app));
+        app.Lifetime.ApplicationStarted.Register(() => WarnAboutLimitedSettings(app));
 
         return app;
     }
 
-    private static void WarnAboutInsecureSettings(WebApplication app)
+    private static void WarnAboutLimitedSettings(WebApplication app)
     {
         if (!app.Services.GetRequiredService<IOptions<ServerOptions>>().Value.RequireHttps)
         {
             app.Logger.LogWarning("Server:RequireHttps is off, which is safe for local development only");
+        }
+
+        if (!app.Services.GetRequiredService<IOptions<EmailOptions>>().Value.Enabled)
+        {
+            app.Logger.LogWarning("Email:Provider is None, so no email is sent: confirmation is optional and password reset is off");
         }
     }
 
@@ -150,6 +161,7 @@ internal static class HostingExtensions
                 options.SlidingExpiration = true;
                 options.LoginPath = Authentication.SessionCookie.LoginPath;
                 options.LogoutPath = "/account/logout";
+                options.Events.OnValidatePrincipal = Authentication.SessionCookie.RejectWithoutStampAsync;
             });
 
         services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)

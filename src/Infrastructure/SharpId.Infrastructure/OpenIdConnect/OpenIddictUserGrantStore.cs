@@ -1,6 +1,7 @@
 using OpenIddict.Abstractions;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Authorization;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace SharpId.Infrastructure.OpenIdConnect;
 
@@ -23,6 +24,16 @@ internal sealed class OpenIddictUserGrantStore(
         {
             await authorizations.DeleteAsync(authorization, cancellationToken);
         }
+    }
+
+    public async Task RevokeTokensAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var subject = SubjectIdentifier.For(userId);
+
+        // OpenIddict's stores revoke in sets themselves (ADR-0001). Revoked ad-hoc authorizations take their tokens with them,
+        // while permanent consents stay valid, so the user is not asked to consent again.
+        await tokens.RevokeBySubjectAsync(subject, cancellationToken);
+        await authorizations.RevokeAsync(subject, client: null, Statuses.Valid, AuthorizationTypes.AdHoc, cancellationToken);
     }
 
     private static async Task<List<object>> ListAsync(IAsyncEnumerable<object> items, CancellationToken cancellationToken)

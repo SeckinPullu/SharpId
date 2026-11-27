@@ -3,6 +3,10 @@
     ViewData["Title"] = "Sign in";
 }
 <h1>Sign in to @Branding.Name</h1>
+@if (Model.PasswordReset)
+{
+    <p class="notice" role="status">Your password has been changed. Sign in with your new password.</p>
+}
 <form method="post" asp-action="Login">
     <div asp-validation-summary="All" class="errors"></div>
     <input type="hidden" asp-for="ReturnUrl" />
@@ -12,6 +16,10 @@
     <input asp-for="Password" type="password" autocomplete="current-password" required />
     <button type="submit">Sign in</button>
 </form>
+@if (Model.PasswordResetEnabled)
+{
+    <p><a asp-action="ForgotPassword">Forgot your password?</a></p>
+}
 @if (Model.RegistrationEnabled)
 {
     <p>No account yet? <a asp-action="Register" asp-route-returnUrl="@Model.ReturnUrl">Create one</a></p>

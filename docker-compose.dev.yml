@@ -15,6 +15,13 @@ services:
       Server__RequireHttps: "false"
       ApiDocs__Enabled: "true"
       Bootstrap__AdminClientSecret: sharpid-admin-dev-secret-not-for-real-use
+      # Emails land in Mailpit at http://localhost:8025.
+      Email__Provider: Smtp
+      Email__RequireConfirmation: ${SHARPID_REQUIRE_CONFIRMATION:-false}
+      Email__From__Address: no-reply@example.com
+      Email__Smtp__Host: mailpit
+      Email__Smtp__Port: "1025"
+      Email__Smtp__Security: None
       # The clients and the scope the manual test guide uses, created on the first start.
       Bootstrap__Scopes__0__Name: orders.read
       Bootstrap__Scopes__0__DisplayName: Read orders
@@ -45,6 +52,8 @@ services:
         condition: service_healthy
       # The server starts without Redis and reads the database meanwhile.
       redis:
+        condition: service_started
+      mailpit:
         condition: service_started
 
   postgres:
@@ -79,7 +88,7 @@ services:
       - "6379:6379"
 
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.33
     ports:
       - "1025:1025"
       - "8025:8025"

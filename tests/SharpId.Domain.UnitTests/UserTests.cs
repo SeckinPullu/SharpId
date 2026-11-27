@@ -44,18 +44,56 @@ public sealed class UserTests
             User.Register(" " + new string('a', EmailAddress.MaxLength - 12) + "@example.com ", "hash").Email.Length);
 
     [Fact]
-    public void ChangePasswordHash_replaces_the_hash()
+    public void SetPassword_replaces_the_hash_and_renews_the_security_stamp()
     {
         var user = User.Register("ada@example.com", "old");
+        var stamp = user.SecurityStamp;
 
-        user.ChangePasswordHash("new");
+        user.SetPassword("new");
 
         Assert.Equal("new", user.PasswordHash);
+        Assert.NotEqual(stamp, user.SecurityStamp);
     }
 
     [Fact]
-    public void ChangePasswordHash_rejects_a_blank_hash() =>
-        Assert.ThrowsAny<ArgumentException>(() => User.Register("ada@example.com", "old").ChangePasswordHash(" "));
+    public void UpgradePasswordHash_replaces_the_hash_and_keeps_the_security_stamp()
+    {
+        var user = User.Register("ada@example.com", "old");
+        var stamp = user.SecurityStamp;
+
+        user.UpgradePasswordHash("stronger");
+
+        Assert.Equal("stronger", user.PasswordHash);
+        Assert.Equal(stamp, user.SecurityStamp);
+    }
+
+    [Fact]
+    public void Password_changes_reject_a_blank_hash()
+    {
+        var user = User.Register("ada@example.com", "old");
+
+        Assert.ThrowsAny<ArgumentException>(() => user.SetPassword(" "));
+        Assert.ThrowsAny<ArgumentException>(() => user.UpgradePasswordHash(" "));
+    }
+
+    [Fact]
+    public void Every_user_gets_a_random_security_stamp()
+    {
+        var first = User.Register("a@example.com", "hash").SecurityStamp;
+
+        Assert.Matches("^[0-9a-f]{32}$", first);
+        Assert.NotEqual(first, User.Create("a@example.com", passwordHash: null).SecurityStamp);
+    }
+
+    [Fact]
+    public void ConfirmEmail_marks_the_email_confirmed()
+    {
+        var user = User.Register("ada@example.com", "hash");
+
+        user.ConfirmEmail();
+
+        Assert.True(user.EmailConfirmed);
+    }
 
     [Fact]
     public void Deactivate_and_activate_toggle_the_user()

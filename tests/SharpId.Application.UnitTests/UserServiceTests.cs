@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using SharpId.Application.Abstractions.Authorization;
+using SharpId.Application.Abstractions.Email;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
 using SharpId.Application.Users;
@@ -18,7 +20,9 @@ public sealed class UserServiceTests
     private readonly IUserRepository _users = Substitute.For<IUserRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
+    private readonly IEmailSender _sender = Substitute.For<IEmailSender>();
     private readonly RegistrationOptions _registration = new();
+    private readonly EmailOptions _email = new();
 
     public UserServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
 
@@ -30,11 +34,47 @@ public sealed class UserServiceTests
         var result = await CreateService().RegisterAsync(new RegisterUserRequest(Email, Password, Password), Cancellation);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(Email, result.Value.Email);
+        Assert.False(result.Value.MustConfirmEmail);
         await _users.Received(1).AddAsync(
-            Arg.Is<User>(user => user.Email == Email && user.PasswordHash == "hash:" + Password && user.Id == result.Value.Id),
+            Arg.Is<User>(user => user.Email == Email && user.PasswordHash == "hash:" + Password && user.Id == result.Value.Id
+                && user.SecurityStamp == result.Value.SecurityStamp && user.Tokens.Count == 0),
             Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _sender.DidNotReceiveWithAnyArgs().SendAsync(default!, Cancellation);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Register_sends_a_confirmation_link_once_the_user_is_saved_while_email_is_on(bool required)
+    {
+        _email.Provider = EmailProvider.Smtp;
+        _email.RequireConfirmation = required;
+        User? added = null;
+        await _users.AddAsync(Arg.Do<User>(user => added = user), Arg.Any<CancellationToken>());
+
+        var result = await CreateService().RegisterAsync(new RegisterUserRequest(Email, Password, Password), Cancellation);
+
+        Assert.Equal(required, result.Value.MustConfirmEmail);
+        var token = Assert.Single(added!.Tokens);
+        Assert.Equal(UserTokenPurpose.EmailConfirmation, token.Purpose);
+        Assert.Equal(TestTokens.Hash("token-1"), token.TokenHash);
+        Received.InOrder(() =>
+        {
+            _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
+            _sender.SendAsync(new AccountEmail(UserTokenPurpose.EmailConfirmation, added.Id, Email, "token-1"), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task Register_sends_nothing_when_the_email_is_taken_by_a_concurrent_request()
+    {
+        _email.Provider = EmailProvider.Smtp;
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new UniqueConstraintViolationException());
+
+        await CreateService().RegisterAsync(new RegisterUserRequest(Email, Password, Password), Cancellation);
+
+        await _sender.DidNotReceiveWithAnyArgs().SendAsync(default!, Cancellation);
     }
 
     [Fact]
@@ -124,19 +164,70 @@ public sealed class UserServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(user.Id, result.Value.Id);
+        Assert.Equal(user.SecurityStamp, result.Value.SecurityStamp);
+        Assert.False(result.Value.MustConfirmEmail);
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Sign_in_upgrades_an_outdated_hash()
+    public async Task Sign_in_upgrades_an_outdated_hash_and_keeps_the_security_stamp()
     {
         var user = GivenUser(PasswordVerification.SuccessRehashNeeded);
+        var stamp = user.SecurityStamp;
 
         var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
 
         Assert.True(result.IsSuccess);
         Assert.Equal("hash:" + Password, user.PasswordHash);
+        Assert.Equal(stamp, result.Value.SecurityStamp);
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Sign_in_of_an_unconfirmed_user_waits_for_confirmation_while_it_is_required()
+    {
+        _email.Provider = EmailProvider.Smtp;
+        _email.RequireConfirmation = true;
+        GivenUser(PasswordVerification.Success);
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.True(result.Value.MustConfirmEmail);
+    }
+
+    [Fact]
+    public async Task Sign_in_of_an_unconfirmed_user_succeeds_while_confirmation_is_optional()
+    {
+        _email.Provider = EmailProvider.Smtp;
+        GivenUser(PasswordVerification.Success);
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.False(result.Value.MustConfirmEmail);
+    }
+
+    [Fact]
+    public async Task Sign_in_of_a_confirmed_user_succeeds_while_confirmation_is_required()
+    {
+        _email.Provider = EmailProvider.Smtp;
+        _email.RequireConfirmation = true;
+        GivenUser(PasswordVerification.Success).ConfirmEmail();
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.False(result.Value.MustConfirmEmail);
+    }
+
+    [Fact]
+    public async Task A_wrong_password_never_reveals_that_confirmation_is_missing()
+    {
+        _email.Provider = EmailProvider.Smtp;
+        _email.RequireConfirmation = true;
+        GivenUser(PasswordVerification.Failed);
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
     }
 
     [Fact]
@@ -221,10 +312,21 @@ public sealed class UserServiceTests
             _users,
             _unitOfWork,
             _hasher,
+            new AccountEmailService(
+                _users,
+                _unitOfWork,
+                TestTokens.Generator(),
+                _sender,
+                _hasher,
+                Substitute.For<IUserGrantStore>(),
+                _email,
+                new ForgotPasswordRequestValidator(),
+                new ResetPasswordRequestValidator(),
+                TimeProvider.System,
+                NullLogger<AccountEmailService>.Instance),
             _registration,
             new EmailAvailabilityRequestValidator(),
             new RegisterUserRequestValidator(),
             new SignInRequestValidator(),
-            ApplicationRegistration.CreateMappingConfig(),
             NullLogger<UserService>.Instance);
 }

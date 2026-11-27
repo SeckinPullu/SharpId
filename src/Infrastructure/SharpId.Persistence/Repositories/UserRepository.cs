@@ -20,15 +20,23 @@ internal sealed class UserRepository(SharpIdDbContext dbContext, IBlindIndexer i
         return await DbContext.Set<User>().SingleOrDefaultAsync(EmailEquals(email), cancellationToken);
     }
 
+    public async Task<User?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tokenHash);
+
+        return await DbContext.Set<User>().SingleOrDefaultAsync(user => user.Tokens.Any(token => token.TokenHash == tokenHash), cancellationToken);
+    }
+
+    // One query for both collections: a user has few roles and at most two tokens.
     public async Task<User?> FindWithRolesAsync(Guid id, CancellationToken cancellationToken = default) =>
-        await DbContext.Set<User>().Include(user => user.Roles).SingleOrDefaultAsync(user => user.Id == id, cancellationToken);
+        await DbContext.Set<User>().Include(user => user.Roles).AsSingleQuery().SingleOrDefaultAsync(user => user.Id == id, cancellationToken);
 
     public async Task<Page<User>> ListAsync(UserFilter filter, PageRequest page, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(page);
 
-        var users = DbContext.Set<User>().AsNoTracking();
+        var users = DbContext.Set<User>().AsNoTracking().IgnoreAutoIncludes();
 
         if (filter.Email is { } email)
         {

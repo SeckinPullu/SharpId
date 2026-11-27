@@ -95,6 +95,37 @@ internal static partial class OidcTestClient
             browser, "/account/register", [("Email", email), ("Password", Password), ("ConfirmPassword", Password), (AntiforgeryName, token)]);
     }
 
+    /// <summary>Opens a page and posts the fields with its antiforgery token, as a browser submitting its form would.</summary>
+    public static async Task<HttpResponseMessage> PostFromPageAsync(
+        HttpClient browser, string page, string action, params (string Name, string Value)[] fields)
+    {
+        var token = Token(await browser.GetStringAsync(page, Cancellation));
+
+        return await PostFormAsync(browser, action, [.. fields, (AntiforgeryName, token)]);
+    }
+
+    /// <summary>Posts the fields with the antiforgery token of a page already read.</summary>
+    public static Task<HttpResponseMessage> PostWithTokenOfAsync(
+        HttpClient browser, string html, string action, params (string Name, string Value)[] fields) =>
+        PostFormAsync(browser, action, [.. fields, (AntiforgeryName, Token(html))]);
+
+    /// <summary>The value of a hidden input the tag helpers rendered.</summary>
+    public static string HiddenValue(string html, string name) =>
+        Regex.Match(html, $"name=\"{Regex.Escape(name)}\" value=\"([^\"]*)\"") is { Success: true } match
+            ? WebUtility.HtmlDecode(match.Groups[1].Value)
+            : throw new InvalidOperationException($"The page has no hidden {name}.");
+
+    public static async Task<HttpResponseMessage> LoginWithAsync(HttpClient browser, string email, string password)
+    {
+        var token = Token(await browser.GetStringAsync("/account/login", Cancellation));
+
+        return await PostFormAsync(browser, "/account/login", [("Email", email), ("Password", password), ("ReturnUrl", string.Empty), (AntiforgeryName, token)]);
+    }
+
+    public static bool SetsSession(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Set-Cookie", out var cookies)
+        && cookies.Any(value => value.StartsWith("__Host-sharpid=", StringComparison.Ordinal) && !value.StartsWith("__Host-sharpid=;", StringComparison.Ordinal));
+
     public static async Task<HttpResponseMessage> LoginAsync(HttpClient browser, string email, string? returnUrl)
     {
         var token = Token(await browser.GetStringAsync("/account/login", Cancellation));

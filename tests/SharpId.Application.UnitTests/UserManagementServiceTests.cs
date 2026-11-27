@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using SharpId.Application.Abstractions.Authorization;
@@ -19,6 +20,7 @@ public sealed class UserManagementServiceTests
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
     private readonly IUserGrantStore _grants = Substitute.For<IUserGrantStore>();
+    private readonly TestLogger<UserManagementService> _logger = new();
 
     public UserManagementServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
 
@@ -127,12 +129,57 @@ public sealed class UserManagementServiceTests
     }
 
     [Fact]
-    public async Task Setting_a_password_replaces_the_hash()
+    public async Task Setting_a_password_replaces_the_hash_renews_the_stamp_and_then_revokes_the_tokens()
     {
         var user = Stored();
+        var stamp = user.SecurityStamp;
 
         Assert.True((await Service().SetPasswordAsync(user.Id, new SetPasswordRequest("Sharp-Id-2027"), Cancellation)).IsSuccess);
         Assert.Equal("hash:Sharp-Id-2027", user.PasswordHash);
+        Assert.NotEqual(stamp, user.SecurityStamp);
+        Received.InOrder(() =>
+        {
+            _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
+            _grants.RevokeTokensAsync(user.Id, Arg.Any<CancellationToken>());
+        });
+        await _grants.DidNotReceiveWithAnyArgs().DeleteAllAsync(default, Cancellation);
+    }
+
+    [Fact]
+    public async Task Revocation_ignores_the_request_cancellation()
+    {
+        var user = Stored();
+        using var request = new CancellationTokenSource();
+
+        await Service().SetPasswordAsync(user.Id, new SetPasswordRequest("Sharp-Id-2027"), request.Token);
+
+        await _grants.Received(1).RevokeTokensAsync(user.Id, CancellationToken.None);
+        await _grants.DidNotReceive().RevokeTokensAsync(user.Id, request.Token);
+    }
+
+    [Fact]
+    public async Task A_failed_revocation_is_logged_as_an_error_and_the_password_stays_set()
+    {
+        var user = Stored();
+        _grants.RevokeTokensAsync(user.Id, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("store down"));
+
+        var result = await Service().SetPasswordAsync(user.Id, new SetPasswordRequest("Sharp-Id-2027"), Cancellation);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("hash:Sharp-Id-2027", user.PasswordHash);
+        var entry = Assert.Single(_logger.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.Contains(user.Id.ToString(), entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Email, entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_rejected_password_revokes_nothing()
+    {
+        var user = Stored();
+
+        Assert.False((await Service().SetPasswordAsync(user.Id, new SetPasswordRequest("weak"), Cancellation)).IsSuccess);
+        Assert.False((await Service().SetPasswordAsync(Guid.NewGuid(), new SetPasswordRequest("Sharp-Id-2027"), Cancellation)).IsSuccess);
+        await _grants.DidNotReceiveWithAnyArgs().RevokeTokensAsync(default, Cancellation);
     }
 
     [Fact]
@@ -214,6 +261,7 @@ public sealed class UserManagementServiceTests
             new CreateUserRequestValidator(),
             new UpdateUserRequestValidator(),
             new SetPasswordRequestValidator(),
-            mapping);
+            mapping,
+            _logger);
     }
 }
