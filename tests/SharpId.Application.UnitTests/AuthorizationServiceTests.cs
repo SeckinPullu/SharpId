@@ -49,6 +49,52 @@ public sealed class AuthorizationServiceTests
     }
 
     [Fact]
+    public async Task A_session_from_before_a_password_change_ends_and_asks_for_sign_in()
+    {
+        UseClient(ConsentType.Implicit);
+        var request = Request();
+        _user.SetPassword("new-hash");
+
+        var decision = await AuthorizeAsync(request);
+
+        Assert.Equal(new SignInRequired { EndSession = true }, decision);
+    }
+
+    [Fact]
+    public async Task A_promptless_request_from_a_stale_session_is_rejected_and_ends_it()
+    {
+        var request = Request() with { Prompts = new(None: true, Login: false, Consent: false) };
+        _user.SetPassword("new-hash");
+
+        var decision = await AuthorizeAsync(request);
+
+        Assert.Equal(AuthorizationErrors.LoginRequired, Assert.IsType<AuthorizationRejected>(decision).Error);
+        Assert.True(decision.EndSession);
+    }
+
+    [Fact]
+    public async Task Consent_from_a_stale_session_is_not_recorded()
+    {
+        var request = Request();
+        _user.SetPassword("new-hash");
+
+        var decision = await CreateService().GrantConsentAsync(request, Cancellation);
+
+        Assert.Equal(new SignInRequired { EndSession = true }, decision);
+        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, Cancellation);
+    }
+
+    [Fact]
+    public async Task A_rehashed_password_keeps_the_session()
+    {
+        UseClient(ConsentType.Implicit);
+        var request = Request();
+        _user.UpgradePasswordHash("stronger-hash");
+
+        Assert.IsType<AuthorizationApproved>(await AuthorizeAsync(request));
+    }
+
+    [Fact]
     public async Task A_session_of_an_inactive_user_ends_and_asks_for_sign_in()
     {
         _user.Deactivate();
@@ -61,7 +107,7 @@ public sealed class AuthorizationServiceTests
     [Fact]
     public async Task A_session_of_a_deleted_user_ends_even_without_prompting()
     {
-        var decision = await AuthorizeAsync(Request() with { Session = new UserSession(Guid.NewGuid(), Now), Prompts = new(None: true, Login: false, Consent: false) });
+        var decision = await AuthorizeAsync(Request() with { Session = new UserSession(Guid.NewGuid(), Now, "stamp"), Prompts = new(None: true, Login: false, Consent: false) });
 
         Assert.Equal(AuthorizationErrors.LoginRequired, Assert.IsType<AuthorizationRejected>(decision).Error);
         Assert.True(decision.EndSession);
@@ -83,7 +129,7 @@ public sealed class AuthorizationServiceTests
         UseClient(ConsentType.Implicit);
         var request = Request() with
         {
-            Session = new UserSession(_user.Id, Now.AddMinutes(-7)),
+            Session = new UserSession(_user.Id, Now.AddMinutes(-7), _user.SecurityStamp),
             MaxAge = TimeSpan.FromSeconds(maxAgeSeconds),
         };
 
@@ -96,7 +142,7 @@ public sealed class AuthorizationServiceTests
     [Fact]
     public async Task Max_age_asks_for_sign_in_when_the_sign_in_time_is_unknown()
     {
-        var decision = await AuthorizeAsync(Request() with { Session = new UserSession(_user.Id, null), MaxAge = TimeSpan.FromHours(1) });
+        var decision = await AuthorizeAsync(Request() with { Session = new UserSession(_user.Id, null, _user.SecurityStamp), MaxAge = TimeSpan.FromHours(1) });
 
         Assert.IsType<SignInRequired>(decision);
     }
@@ -108,7 +154,7 @@ public sealed class AuthorizationServiceTests
     {
         _clients.FindAsync(ClientId, Arg.Any<CancellationToken>()).Returns((ClientInfo?)null);
 
-        var decision = await AuthorizeAsync(Request() with { Session = signedIn ? new UserSession(_user.Id, Now) : null });
+        var decision = await AuthorizeAsync(Request() with { Session = signedIn ? new UserSession(_user.Id, Now, _user.SecurityStamp) : null });
 
         Assert.Equal(AuthorizationErrors.UnauthorizedClient, Assert.IsType<AuthorizationRejected>(decision).Error);
         await _users.DidNotReceiveWithAnyArgs().FindWithRolesAsync(default, Cancellation);
@@ -212,7 +258,7 @@ public sealed class AuthorizationServiceTests
     {
         ClientId = ClientId,
         Scopes = Scopes,
-        Session = new UserSession(_user.Id, Now.AddMinutes(-1)),
+        Session = new UserSession(_user.Id, Now.AddMinutes(-1), _user.SecurityStamp),
     };
 
     private Task<AuthorizationDecision> AuthorizeAsync(AuthorizationRequest request) =>

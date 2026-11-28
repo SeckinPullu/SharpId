@@ -24,6 +24,9 @@ internal sealed class ForgetfulUserRepository(IUserRepository inner) : IUserRepo
     public Task<User?> FindByIdAsync(object id, CancellationToken cancellationToken = default) =>
         inner.FindByIdAsync(id, cancellationToken);
 
+    public Task<User?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
+        inner.FindByTokenHashAsync(tokenHash, cancellationToken);
+
     public Task<User?> FindWithRolesAsync(Guid id, CancellationToken cancellationToken = default) =>
         inner.FindWithRolesAsync(id, cancellationToken);
 

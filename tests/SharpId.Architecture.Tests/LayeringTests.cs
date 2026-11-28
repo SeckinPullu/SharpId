@@ -40,6 +40,8 @@ public sealed class LayeringTests
     [Theory]
     [InlineData("SharpId.Application.Abstractions.Persistence.IRepository`1")]
     [InlineData("SharpId.Application.Abstractions.Persistence.IUnitOfWork")]
+    [InlineData("SharpId.Application.Abstractions.Email.IEmailSender")]
+    [InlineData("SharpId.Application.Abstractions.Security.IUserTokenGenerator")]
     public void Application_types_named_by_the_rules_exist(string typeName) =>
         Assert.NotNull(ApplicationAssembly.GetType(typeName));
 
@@ -119,6 +121,28 @@ public sealed class LayeringTests
     [InlineData("SharpId.Infrastructure.Caching.RedisConfiguration", "StackExchange.Redis")]
     public void The_caching_namespace_uses_the_distributed_cache_and_redis(string type, string dependency) =>
         Assert.Contains(type, ArchitectureRule.FindDependents(InfrastructureAssembly, dependency));
+
+    [Fact]
+    public void Only_the_email_namespace_uses_mailkit() =>
+        Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.MailKitUsers));
+
+    [Fact]
+    public void The_email_namespace_uses_mailkit() =>
+        Assert.Contains("SharpId.Infrastructure.Email.SmtpEmailSender", ArchitectureRule.FindDependents(InfrastructureAssembly, "MailKit"));
+
+    [Fact]
+    public void Outer_layers_implement_only_application_abstractions() =>
+        Assert.Empty(new[] { PersistenceAssembly, InfrastructureAssembly, ApiAssembly }
+            .SelectMany(SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions));
+
+    // Without real implementations the rule above would pass for a misspelt namespace too.
+    [Theory]
+    [InlineData("SharpId.Infrastructure.Email.EmailQueue")]
+    [InlineData("SharpId.Infrastructure.Security.UserTokenGenerator")]
+    public void Infrastructure_implements_the_email_abstractions(string type) =>
+        Assert.Contains(
+            InfrastructureAssembly.GetType(type)!.GetInterfaces(),
+            contract => contract.Namespace!.StartsWith("SharpId.Application.Abstractions.", StringComparison.Ordinal));
 
     [Fact]
     public void DbContext_types_live_in_the_context_namespace() =>

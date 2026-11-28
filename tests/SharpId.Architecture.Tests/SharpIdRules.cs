@@ -27,6 +27,11 @@ internal static class SharpIdRules
     private const string CachingNamespace = "SharpId.Infrastructure.Caching";
     private const string DistributedCaching = "Microsoft.Extensions.Caching";
     private const string Redis = "StackExchange.Redis";
+    private const string EmailNamespace = "SharpId.Infrastructure.Email";
+    private const string MailKit = "MailKit";
+    private const string MimeKit = "MimeKit";
+    private const string ApplicationNamespace = "SharpId.Application";
+    private const string ApplicationAbstractions = "SharpId.Application.Abstractions";
 
     public static IReadOnlyList<string> DisallowedDomainReferences(Assembly domain) =>
         ArchitectureRule.FindReferencesOutsideAllowlist(domain, "System");
@@ -85,6 +90,19 @@ internal static class SharpIdRules
     public static IReadOnlyList<string> DistributedCacheUsers(Assembly layer) =>
         ArchitectureRule.FindDependentsOutsideNamespaces(layer, [CachingNamespace], DistributedCaching, Redis);
 
+    /// <summary>Everything else sends email through IEmailSender, so the queue and its logging rules stay in one place.</summary>
+    public static IReadOnlyList<string> MailKitUsers(Assembly layer) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(layer, [EmailNamespace], MailKit, MimeKit);
+
+    /// <summary>Outer layers implement only the abstractions Application declares for them, such as IEmailSender.</summary>
+    public static IReadOnlyList<string> ImplementationsOfApplicationTypesOutsideAbstractions(Assembly layer) =>
+        layer.GetTypes()
+            .Where(type => !type.IsInterface
+                && type.GetInterfaces().Any(contract => IsInNamespaceTree(contract, ApplicationNamespace)
+                    && !IsInNamespaceTree(contract, ApplicationAbstractions)))
+            .Select(type => type.FullName!)
+            .ToList();
+
     public static IReadOnlyList<string> MisplacedDbContexts(Assembly assembly) =>
         ArchitectureRule.FindMatchingTypesOutsideNamespace(assembly, DerivesFromDbContext, ContextNamespace);
 
@@ -120,4 +138,7 @@ internal static class SharpIdRules
         && (type.Name == "IUnitOfWork" || NameWithoutArity(type).EndsWith("Repository", StringComparison.Ordinal));
 
     private static string NameWithoutArity(Type type) => type.Name.Split('`')[0];
+
+    private static bool IsInNamespaceTree(Type type, string @namespace) =>
+        type.Namespace == @namespace || type.Namespace?.StartsWith(@namespace + ".", StringComparison.Ordinal) == true;
 }

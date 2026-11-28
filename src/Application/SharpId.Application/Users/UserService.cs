@@ -1,5 +1,4 @@
 using FluentValidation;
-using Mapster;
 using Microsoft.Extensions.Logging;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
@@ -14,11 +13,11 @@ public sealed class UserService(
     IUserRepository users,
     IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
+    AccountEmailService emails,
     RegistrationOptions registration,
     IValidator<EmailAvailabilityRequest> availabilityValidator,
     IValidator<RegisterUserRequest> registerValidator,
     IValidator<SignInRequest> signInValidator,
-    TypeAdapterConfig mapping,
     ILogger<UserService> logger)
 {
     public bool RegistrationEnabled => registration.Enabled;
@@ -34,47 +33,54 @@ public sealed class UserService(
         return await users.FindByEmailAsync(request.Email!, cancellationToken) is null;
     }
 
-    public async Task<Result<UserDto>> RegisterAsync(RegisterUserRequest request, CancellationToken cancellationToken = default)
+    /// <summary>Registers a user and sends the confirmation link while email is on.</summary>
+    public async Task<Result<AuthenticatedUser>> RegisterAsync(RegisterUserRequest request, CancellationToken cancellationToken = default)
     {
         if (!RegistrationEnabled)
         {
-            return Result.Failure<UserDto>(UserErrors.RegistrationDisabled);
+            return Result.Failure<AuthenticatedUser>(UserErrors.RegistrationDisabled);
         }
 
         var validation = await registerValidator.ValidateAsync(request, cancellationToken);
 
         if (!validation.IsValid)
         {
-            return Result.Failure<UserDto>(ToErrors(validation));
+            return Result.Failure<AuthenticatedUser>(ToErrors(validation));
         }
 
         if (await users.FindByEmailAsync(request.Email!, cancellationToken) is not null)
         {
-            return Result.Failure<UserDto>(UserErrors.EmailTaken);
+            return Result.Failure<AuthenticatedUser>(UserErrors.EmailTaken);
         }
 
         var user = User.Register(request.Email!, passwordHasher.Hash(request.Password!));
+        var confirmation = emails.PrepareConfirmation(user);
         await users.AddAsync(user, cancellationToken);
 
         // Another request may register the same address between the check and the save.
         if (!await unitOfWork.TrySaveUniqueAsync(cancellationToken))
         {
-            return Result.Failure<UserDto>(UserErrors.EmailTaken);
+            return Result.Failure<AuthenticatedUser>(UserErrors.EmailTaken);
         }
 
         logger.LogInformation("User {UserId} registered", user.Id);
 
-        return Result.Success(user.Adapt<UserDto>(mapping));
+        if (confirmation is not null)
+        {
+            await emails.QueueAsync(confirmation, cancellationToken);
+        }
+
+        return Result.Success(Authenticated(user));
     }
 
     /// <summary>Checks credentials; unknown, wrong and inactive all fail the same way.</summary>
-    public async Task<Result<UserDto>> SignInAsync(SignInRequest request, CancellationToken cancellationToken = default)
+    public async Task<Result<AuthenticatedUser>> SignInAsync(SignInRequest request, CancellationToken cancellationToken = default)
     {
         var validation = await signInValidator.ValidateAsync(request, cancellationToken);
 
         if (!validation.IsValid)
         {
-            return Result.Failure<UserDto>(ToErrors(validation));
+            return Result.Failure<AuthenticatedUser>(ToErrors(validation));
         }
 
         var user = await users.FindByEmailAsync(request.Email!, cancellationToken);
@@ -84,7 +90,7 @@ public sealed class UserService(
             passwordHasher.SimulateVerification(request.Password!);
             logger.LogInformation("Sign-in failed for an unknown email");
 
-            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
+            return Result.Failure<AuthenticatedUser>(UserErrors.InvalidCredentials);
         }
 
         // Fails like an unknown email, so a user created without a password cannot be told apart.
@@ -93,7 +99,7 @@ public sealed class UserService(
             passwordHasher.SimulateVerification(request.Password!);
             logger.LogInformation("Sign-in failed for user {UserId}, who has no password", user.Id);
 
-            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
+            return Result.Failure<AuthenticatedUser>(UserErrors.InvalidCredentials);
         }
 
         var verification = passwordHasher.Verify(user.PasswordHash, request.Password!);
@@ -102,27 +108,40 @@ public sealed class UserService(
         {
             logger.LogInformation("Sign-in failed for user {UserId} with a wrong password", user.Id);
 
-            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
+            return Result.Failure<AuthenticatedUser>(UserErrors.InvalidCredentials);
         }
 
         if (!user.IsActive)
         {
             logger.LogInformation("Sign-in rejected for inactive user {UserId}", user.Id);
 
-            return Result.Failure<UserDto>(UserErrors.InvalidCredentials);
+            return Result.Failure<AuthenticatedUser>(UserErrors.InvalidCredentials);
         }
 
         if (verification == PasswordVerification.SuccessRehashNeeded)
         {
-            user.ChangePasswordHash(passwordHasher.Hash(request.Password!));
+            user.UpgradePasswordHash(passwordHasher.Hash(request.Password!));
             await unitOfWork.SaveChangesAsync(cancellationToken);
             logger.LogInformation("Password hash upgraded for user {UserId}", user.Id);
         }
 
-        logger.LogInformation("User {UserId} signed in", user.Id);
+        var authenticated = Authenticated(user);
 
-        return Result.Success(user.Adapt<UserDto>(mapping));
+        // Told only after the right password, so the answer reveals nothing about the account to anyone else.
+        if (authenticated.MustConfirmEmail)
+        {
+            logger.LogInformation("Sign-in of user {UserId} waits for email confirmation", user.Id);
+        }
+        else
+        {
+            logger.LogInformation("User {UserId} signed in", user.Id);
+        }
+
+        return Result.Success(authenticated);
     }
+
+    private AuthenticatedUser Authenticated(User user) =>
+        new(user.Id, user.SecurityStamp, MustConfirmEmail: emails.ConfirmationRequired && !user.EmailConfirmed);
 
     private static IEnumerable<Error> ToErrors(FluentValidation.Results.ValidationResult validation) =>
         validation.Errors.Select(failure => new Error(failure.ErrorCode, failure.ErrorMessage, failure.PropertyName));

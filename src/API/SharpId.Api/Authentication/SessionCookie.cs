@@ -6,21 +6,27 @@ using SharpId.Application.Authorization;
 
 namespace SharpId.Api.Authentication;
 
-/// <summary>Writes and reads the session cookie, which holds <c>sub</c> and the time of sign-in only.</summary>
+/// <summary>Writes and reads the session cookie, which holds <c>sub</c>, the security stamp and the time of sign-in only.</summary>
 internal static class SessionCookie
 {
     public const string Scheme = CookieAuthenticationDefaults.AuthenticationScheme;
     public const string LoginPath = "/account/login";
 
     private const string SubjectClaim = UserClaims.Subject;
+    private const string SecurityStampClaim = "sharpid.security_stamp";
 
     // Kept outside the claims because sliding expiration renews IssuedUtc on every refresh.
     private const string AuthenticatedAtItem = "sharpid.authenticated_at";
 
-    public static Task SignInAsync(HttpContext context, Guid userId, DateTimeOffset now)
+    public static Task SignInAsync(HttpContext context, Guid userId, string securityStamp, DateTimeOffset now)
     {
+        ArgumentException.ThrowIfNullOrEmpty(securityStamp);
+
         var identity = new ClaimsIdentity(
-            [new Claim(SubjectClaim, SubjectIdentifier.For(userId))], Scheme, SubjectClaim, ClaimsIdentity.DefaultRoleClaimType);
+            [new Claim(SubjectClaim, SubjectIdentifier.For(userId)), new Claim(SecurityStampClaim, securityStamp)],
+            Scheme,
+            SubjectClaim,
+            ClaimsIdentity.DefaultRoleClaimType);
         var properties = new AuthenticationProperties { IsPersistent = false };
         properties.Items[AuthenticatedAtItem] = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
 
@@ -39,6 +45,18 @@ internal static class SessionCookie
         }
     }
 
+    /// <summary>Rejects cookies written before sessions carried the stamp, so they cannot outlive a password change.</summary>
+    public static async Task RejectWithoutStampAsync(CookieValidatePrincipalContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (string.IsNullOrEmpty(context.Principal?.FindFirstValue(SecurityStampClaim)))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(Scheme);
+        }
+    }
+
     public static Guid? UserId(ClaimsPrincipal principal) => SubjectIdentifier.Parse(principal.FindFirstValue(SubjectClaim));
 
     /// <summary>The session behind the cookie, or null when there is none.</summary>
@@ -46,7 +64,9 @@ internal static class SessionCookie
     {
         var result = await context.AuthenticateAsync(Scheme);
 
-        if (!result.Succeeded || UserId(result.Principal) is not { } userId)
+        if (!result.Succeeded
+            || UserId(result.Principal) is not { } userId
+            || result.Principal.FindFirstValue(SecurityStampClaim) is not { Length: > 0 } securityStamp)
         {
             return null;
         }
@@ -56,6 +76,6 @@ internal static class SessionCookie
                 ? DateTimeOffset.FromUnixTimeSeconds(seconds)
                 : (DateTimeOffset?)null;
 
-        return new UserSession(userId, authenticatedAt);
+        return new UserSession(userId, authenticatedAt, securityStamp);
     }
 }

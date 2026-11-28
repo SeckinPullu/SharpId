@@ -25,7 +25,10 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<CreateUserRequest>, CreateUserRequestValidator>();
         services.AddSingleton<IValidator<UpdateUserRequest>, UpdateUserRequestValidator>();
         services.AddSingleton<IValidator<SetPasswordRequest>, SetPasswordRequestValidator>();
+        services.AddSingleton<IValidator<ForgotPasswordRequest>, ForgotPasswordRequestValidator>();
+        services.AddSingleton<IValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
         services.AddScoped<UserService>();
+        services.AddScoped<AccountEmailService>();
         services.AddScoped<AuthorizationService>();
         services.AddScoped<TokenService>();
         services.AddScoped<ClientService>();

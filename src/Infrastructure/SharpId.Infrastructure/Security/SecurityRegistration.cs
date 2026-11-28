@@ -17,6 +17,9 @@ public static class SecurityRegistration
         return services;
     }
 
+    public static IServiceCollection AddUserTokens(this IServiceCollection services) =>
+        services.AddSingleton<IUserTokenGenerator, UserTokenGenerator>();
+
     public static IServiceCollection AddPasswordHashing(this IServiceCollection services) =>
         services
             .AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>()

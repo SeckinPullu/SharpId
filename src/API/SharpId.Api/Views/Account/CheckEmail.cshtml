@@ -1,0 +1,23 @@
+@model ResendConfirmationViewModel
+@{
+    ViewData["Title"] = "Check your email";
+}
+<h1>Check your email</h1>
+@if (Model.TicketExpired)
+{
+    <p class="errors" role="alert">This page has expired. Sign in again to get a new link.</p>
+}
+else
+{
+    @if (Model.Resent)
+    {
+        <p class="notice" role="status">If your email still needs confirming, a new link is on its way.</p>
+    }
+    else
+    {
+        <p>We sent you a link to confirm your email address. Open it to finish creating your account.</p>
+    }
+    <p class="hint">No email? Check your spam folder, or ask for the link again.</p>
+    <partial name="_ResendConfirmation" model="Model" />
+}
+<p><a asp-action="Login">Back to sign in</a></p>

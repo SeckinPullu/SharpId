@@ -12,4 +12,11 @@ public sealed class LoginViewModel
 
     [BindNever]
     public bool RegistrationEnabled { get; set; }
+
+    [BindNever]
+    public bool PasswordResetEnabled { get; set; }
+
+    /// <summary>The user just chose a new password and is asked to sign in with it.</summary>
+    [BindNever]
+    public bool PasswordReset { get; set; }
 }

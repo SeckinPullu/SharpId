@@ -18,7 +18,7 @@ Wait until it is ready:
 curl -i http://localhost:8080/health/ready
 ```
 
-The server listens on `http://localhost:8080` with `Server__RequireHttps` off. Its logs:
+The server listens on `http://localhost:8080` with `Server__RequireHttps` off and sends its emails to Mailpit, whose inbox is at `http://localhost:8025`. Its logs:
 
 ```bash
 docker compose -f docker-compose.dev.yml logs -f sharpid
@@ -111,6 +111,29 @@ docker compose -f docker-compose.dev.yml logs -f sharpid
 3. `admin DELETE /api/v1/users/<id>/roles/editor`, then `refresh` again: the new access token has no `role`.
 4. `admin POST /api/v1/users '{"email": "nopass@example.com"}'` creates a user without a password, who cannot sign in until `admin POST /api/v1/users/<id>/password '{"password": "Sharp-Id-2026"}'` sets one.
 5. `admin POST /api/v1/users/<id>/deactivate` makes the next `refresh` of that user fail with `invalid_grant`.
+
+### Email
+
+Every email the server sends lands in Mailpit at `http://localhost:8025`. Mailpit offers no TLS, so `docker-compose.dev.yml` sets `Email__Smtp__Security: None`; without it the server would require STARTTLS and every email would fail.
+
+1. Register a new user through `login`. Mailpit shows **Confirm your email for SharpId**. Its link opens a page with a **Confirm my email** button; opening the link alone confirms nothing. Press it: the page says **Your email is confirmed**, and `admin GET "/api/v1/users?email=you@example.com"` shows `"emailConfirmed": true`. Submitting the same link again says it is invalid or has expired.
+2. On the login page choose **Forgot your password?** and enter the email. An unknown address gets the same answer and no email. Asking again within a minute sends nothing either.
+3. Open the reset link and choose a new password: the browser lands on the login page with **Your password has been changed.** Now `refresh` fails with `invalid_grant`, and `login` asks for the password again but not for consent.
+4. `admin POST /api/v1/users/<id>/send-password-reset` sends a new link at once and answers 204; `admin POST /api/v1/users/<id>/send-confirmation` answers 409 for a confirmed email.
+5. Restart with confirmation required:
+
+   ```bash
+   SHARPID_REQUIRE_CONFIRMATION=true docker compose -f docker-compose.dev.yml --profile app up -d sharpid
+   ```
+
+   Register another user: the page says **Check your email** and no session starts. Signing in with the right password shows **Confirm your email** with a button that sends the link again; a wrong password still says "Invalid email or password." Once the email is confirmed, signing in works.
+6. The server log names users by ID only, without addresses or links:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml logs sharpid | grep "email for user"
+   ```
+
+7. Stop Mailpit with `docker compose -f docker-compose.dev.yml stop mailpit` and ask for a reset: the page answers as before, and the log has `Sending the PasswordReset email for user ... failed` as a warning. `docker compose -f docker-compose.dev.yml start mailpit` brings it back; the lost email is not sent again.
 
 ### Cache
 

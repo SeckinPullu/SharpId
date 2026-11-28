@@ -28,6 +28,18 @@ _Avoid_: Seeded client, static client
 A named permission a user holds, listed in access tokens under the `role` claim; its name never changes.
 _Avoid_: Group, permission, claim
 
+**Security stamp**:
+A random value each user holds and each session carries; setting a password renews it, which ends the user's other sessions.
+_Avoid_: Session version, concurrency stamp
+
+**User token**:
+A single-use, expiring token sent to a user in a link, stored only as a hash: an email confirmation or a password reset.
+_Avoid_: Code, OTP, magic link
+
+**Email confirmation**:
+Proof that a user controls their email address, given by using the link of a confirmation email or of a password reset.
+_Avoid_: Email verification, activation
+
 **Personal data**:
 User values encrypted at rest, such as email and phone.
 _Avoid_: PII, sensitive fields

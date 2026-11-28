@@ -1,9 +1,14 @@
+using System.Security.Cryptography;
+
 namespace SharpId.Domain.Entities;
 
 /// <summary>A person who signs in through SharpId.</summary>
 public sealed class User : ITimestamped
 {
+    public const int SecurityStampMaxLength = 64;
+
     private readonly List<Role> _roles = [];
+    private readonly List<UserToken> _tokens = [];
 
     private User()
     {
@@ -15,6 +20,7 @@ public sealed class User : ITimestamped
         Email = email;
         PasswordHash = passwordHash;
         IsActive = true;
+        SecurityStamp = NewSecurityStamp();
     }
 
     public Guid Id { get; private set; }
@@ -34,11 +40,17 @@ public sealed class User : ITimestamped
 
     public bool IsActive { get; private set; }
 
+    /// <summary>Sessions carry it and end once it changes, which only setting a password does.</summary>
+    public string SecurityStamp { get; private set; } = string.Empty;
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public IReadOnlyCollection<Role> Roles => _roles;
+
+    /// <summary>At most one token per purpose.</summary>
+    public IReadOnlyCollection<UserToken> Tokens => _tokens;
 
     /// <summary>The roles in the order tokens and the Admin API list them.</summary>
     public IEnumerable<Role> RolesByName() => _roles.OrderBy(role => role.Name, StringComparer.Ordinal);
@@ -71,7 +83,7 @@ public sealed class User : ITimestamped
         PhoneNumber = Text.OrNull(phoneNumber);
     }
 
-    /// <summary>A different address must be confirmed again; one that differs only in case keeps its confirmation.</summary>
+    /// <summary>A different address must be confirmed again and voids every link sent to the old one; a change of case keeps both.</summary>
     public void ChangeEmail(string email)
     {
         var changed = RequireEmail(email);
@@ -79,12 +91,28 @@ public sealed class User : ITimestamped
         if (EmailAddress.Normalize(changed) != EmailAddress.Normalize(Email))
         {
             EmailConfirmed = false;
+
+            // The old inbox may no longer belong to the user, so its links must neither confirm nor reset anything.
+            _tokens.Clear();
         }
 
         Email = changed;
     }
 
-    public void ChangePasswordHash(string passwordHash)
+    public void ConfirmEmail() => EmailConfirmed = true;
+
+    /// <summary>Sets a new password, which ends the user's sessions and voids an outstanding reset link.</summary>
+    public void SetPassword(string passwordHash)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+
+        PasswordHash = passwordHash;
+        SecurityStamp = NewSecurityStamp();
+        DropToken(UserTokenPurpose.PasswordReset);
+    }
+
+    /// <summary>Stores a stronger hash of the same password, so sessions stay.</summary>
+    public void UpgradePasswordHash(string passwordHash)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
 
@@ -93,7 +121,46 @@ public sealed class User : ITimestamped
 
     public void Activate() => IsActive = true;
 
-    public void Deactivate() => IsActive = false;
+    /// <summary>Stops the user from signing in and voids every link sent to them.</summary>
+    public void Deactivate()
+    {
+        IsActive = false;
+        _tokens.Clear();
+    }
+
+    /// <summary>Issues a token for the purpose, replacing the one issued before.</summary>
+    public void IssueToken(UserTokenPurpose purpose, string tokenHash, DateTimeOffset now, TimeSpan lifetime)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(lifetime, TimeSpan.Zero);
+
+        if (TokenFor(purpose) is { } existing)
+        {
+            existing.Replace(tokenHash, now, now + lifetime);
+
+            return;
+        }
+
+        _tokens.Add(new UserToken(purpose, tokenHash, now, now + lifetime));
+    }
+
+    /// <summary>True when a token for the purpose was issued less than <paramref name="cooldown"/> ago.</summary>
+    public bool IssuedTokenWithin(UserTokenPurpose purpose, DateTimeOffset now, TimeSpan cooldown) =>
+        TokenFor(purpose) is { } token && now - token.CreatedAt < cooldown;
+
+    /// <summary>Removes the token when it matches the purpose and has not expired; false otherwise.</summary>
+    public bool ConsumeToken(UserTokenPurpose purpose, string tokenHash, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(tokenHash);
+
+        if (TokenFor(purpose) is not { } token || token.TokenHash != tokenHash || token.IsExpired(now))
+        {
+            return false;
+        }
+
+        _tokens.Remove(token);
+
+        return true;
+    }
 
     /// <summary>False when the user already has the role.</summary>
     public bool AssignRole(Role role)
@@ -117,6 +184,12 @@ public sealed class User : ITimestamped
 
         return _roles.RemoveAll(held => held.Id == role.Id) > 0;
     }
+
+    private UserToken? TokenFor(UserTokenPurpose purpose) => _tokens.SingleOrDefault(token => token.Purpose == purpose);
+
+    private void DropToken(UserTokenPurpose purpose) => _tokens.RemoveAll(token => token.Purpose == purpose);
+
+    private static string NewSecurityStamp() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 
     /// <summary>The trimmed address, after checking it fits the column and has an '@'.</summary>
     private static string RequireEmail(string email)

@@ -107,14 +107,20 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - `.resx` localization with English as default and Turkish included, selected by `Accept-Language`.
 - Antiforgery on every form and on the UI's JSON helpers.
 - Login errors keep account existence hidden. Registration tells whether an email is taken ([ADR-0005](adr/0005-registration-reveals-taken-emails.md)).
-- The session cookie `__Host-sharpid` is HttpOnly, Secure and SameSite=Lax, lasts for the browser session with 8 hours of sliding expiration, and holds `sub` only. With `Server__RequireHttps` off, the session and antiforgery cookies drop the `__Host-` prefix and the Secure flag so plain HTTP development works.
+- The session cookie `__Host-sharpid` is HttpOnly, Secure and SameSite=Lax, lasts for the browser session with 8 hours of sliding expiration, and holds `sub` and the user's security stamp only. With `Server__RequireHttps` off, the session and antiforgery cookies drop the `__Host-` prefix and the Secure flag so plain HTTP development works.
+
+### Security stamp
+
+- Every user has a random security stamp, stored in plain text and never cached. Only setting a password renews it, through a password reset or the Admin API's `POST .../password`; the hash upgrade on sign-in keeps it.
+- Authorize and consent, which read the user anyway, end a session whose stamp no longer matches. Other pages do not check it. A cookie without a stamp is rejected, so sessions from before the stamp existed sign in once more.
+- Setting a password also revokes every token issued to the user, refresh tokens included, and their ad-hoc authorizations through `IUserGrantStore`; permanent consents stay, so the next sign-in asks for no consent. It revokes after saving the new stamp, so no session holding the old one can be issued new tokens. Access tokens already issued stay valid at resource servers until they expire.
 
 ## Personal data encryption
 
 See [ADR-0003](adr/0003-field-encryption-and-blind-index.md).
 
 - **Encrypted with AES-256-GCM:** email, phone, first name, last name, TOTP secret.
-- **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens.
+- **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens. User tokens use unkeyed SHA-256, since 256 random bits cannot be guessed from their hash.
 - `Encryption__MasterSecret` is the root and must be at least 32 bytes; `openssl rand -base64 32` makes a suitable value. HKDF-SHA256 derives separate encryption and blind index keys and a 4-byte key id.
 - A stored value is `base64(format | key id | nonce | ciphertext | tag)`. The key id is the key version, and because it comes from the secret it stays stable across rotation.
 - Each encrypted property has a fixed context such as `User.Email`. The context and the header are authenticated, so moving a ciphertext to another column or editing its header fails decryption. Contexts never change once data exists.
@@ -164,7 +170,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - Time comes from the application clock, and the lock length absorbs clock differences between replicas.
 - Jobs start once the server keys are loaded. Failures are logged as warnings and leave `/health/ready` alone.
 - Intervals are fixed: token pruning hourly, key rotation and log retention daily.
-- Token pruning removes tokens and ad-hoc authorizations that are no longer valid and older than a day, through OpenIddict's managers. Permanent consents stay.
+- Token pruning removes tokens and ad-hoc authorizations that are no longer valid and older than a day, through OpenIddict's managers, and user tokens that expired more than a day ago, in batches of 1,000 through a repository. Permanent consents stay.
 
 ## Bootstrap and Admin API
 
@@ -201,16 +207,17 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 ### Users and roles
 
-- A user is created active with email, an optional password, first name, last name and phone, also while registration is off; no email is sent. Without a password the stored hash is null, and signing in fails the same way as for an unknown email. Passwords follow the registration rules.
+- A user is created active with email, an optional password, first name, last name and phone, also while registration is off; no email is sent until an admin asks for one. Without a password the stored hash is null, and signing in fails the same way as for an unknown email. Passwords follow the registration rules.
 - First and last names are trimmed, at most 100 characters and free of control characters; phone numbers use E.164 (`+905551234567`). Blank values are stored as null.
 - `PUT /api/v1/users/{id}` replaces email, first name, last name and phone, so a left-out value clears it. An email another user holds answers 409. New users and changed emails are always unconfirmed, and the Admin API cannot mark an email confirmed; an email that differs only in case keeps its confirmation.
-- `POST .../password` sets a password and `.../activate` and `.../deactivate` toggle the user. No call removes a password or forces a change at the next sign-in. Setting a password or deactivating revokes no tokens: exchanges and `userinfo` already reject inactive users, and Slice 9 decides whether a new password ends sessions.
+- `POST .../password` sets a password and `.../activate` and `.../deactivate` toggle the user. No call removes a password or forces a change at the next sign-in. Setting a password ends the user's sessions and revokes their tokens ([Security stamp](#security-stamp)). Deactivating revokes none, since exchanges and `userinfo` already reject inactive users, but it voids every link sent to the user. Changing the email to a different address voids them too.
+- `POST .../send-confirmation` and `.../send-password-reset` send a new link at once, without the cooldown, and answer 204. They answer 404 for an unknown user, then 409 with `user.inactive` for an inactive user, then 409 with `Email__Provider=None` or, for the confirmation, an email already confirmed; a 409 issues no token and sends nothing. For a user without a password the reset link works as an invitation.
 - Delete removes the user's authorizations and tokens first and then the user, so a failure leaves no orphaned consent and a retry is safe.
 - A user reads as `id`, `email`, `emailConfirmed`, `firstName`, `lastName`, `phoneNumber`, `isActive`, `hasPassword`, `createdAt` and `updatedAt`; roles are read through their own endpoint.
 - Users are listed in `Id` order and filtered by exact email through the blind index (`?email=`) and by role (`?role=`); the filters combine, and an unknown role gives an empty list.
 - A role reads as `name`, `description`, `createdAt` and `updatedAt`. Its `name` is unique and matches `^[a-z0-9][a-z0-9._:-]{0,63}$`, so a lookup with any other name finds nothing on every provider, and the `description` has at most 1000 characters. The name never changes. Role names are not personal data and are stored in plain text. Users hold roles through a `UserRoles` table, without a limit per user; many roles make access tokens larger.
 - Deleting a role removes it from every user; access tokens already issued keep it until they expire.
-- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role.
+- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role. Users also have `POST /api/v1/users/{id}/send-confirmation` and `.../send-password-reset`.
 - Roles are managed through the Admin API only; the bootstrap declares none.
 
 ### Conventions
@@ -225,15 +232,35 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 ## Email
 
-`Email__Provider=None|Smtp`, default `None`.
+- `Email__Provider=None|Smtp`, default `None`. `None` sends nothing: email confirmation is optional, password reset is off with its routes answering 404, and startup logs a warning.
+- `Email__RequireConfirmation` defaults to off, and turning it on with `None` stops startup. While it is off and `Smtp` is set, registration still sends a confirmation link and signs the user in, and sign-in says nothing about confirmation.
+- While it is on, a user with an unconfirmed email gets no session. Registration shows a "Check your email" page, and sign-in with the right password a "Confirm your email" page; a wrong password still answers "Invalid email or password", so the page reveals no account. Users who exist when confirmation becomes required, those the Admin API created included, see the page at their next sign-in; nothing is migrated or mailed in bulk.
+- `Email__Smtp__Host`, `__Port` (587), `__Username` and `__Password` (used when a username is set) and `__Security=Auto|None|StartTls|SslOnConnect` select the server. Left out, `__Security` is `StartTls`, or `SslOnConnect` on port 465; a setting always wins. `Auto` uses STARTTLS only when the server offers it, and `None` suits local servers such as Mailpit. `Email__From__Address` is the sender, and `Email__From__Name` defaults to `Branding__Name`. `Smtp` without a host or sender stops startup.
+- Confirmation links last 24 hours (`Email__ConfirmationTokenLifetime`, 1 hour to 7 days) and reset links 1 hour (`Email__PasswordResetTokenLifetime`, 5 minutes to 24 hours). Startup fails outside these ranges.
 
-- `None`: email confirmation is optional, password reset is disabled, and startup logs a warning.
-- `Smtp`: password reset is enabled and email confirmation is required.
+### User tokens
+
+- A link carries a user token: 32 random bytes in base64url, stored only as its SHA-256 hash in `UserTokens`, where the hash is unique. A user holds at most one token per purpose, `EmailConfirmation` or `PasswordReset`; issuing replaces the previous one and using it removes it.
+- Changing to a different email drops both tokens, since links sent to the old inbox must neither confirm nor reset anything; a change of case keeps them. Setting a password drops the reset token, and deactivating drops both.
+- Links are built from `Server__Issuer` and carry only `token`: `/account/confirm-email?token=...` and `/account/reset-password?token=...`. The `GET` shows a page with a button and only the `POST` uses the token, so link scanners cannot use it up. An unknown, used, replaced or expired token and the token of an inactive user all fail with "This link is invalid or has expired."
+
+### Flows
+
+- The "Check your email" and "Confirm your email" pages have a button that sends the link again. With a session it names the signed-in user; without one it carries a Data Protection payload naming the user, valid for 15 minutes. It sends only to an active user whose email is unconfirmed.
+- `/account/forgot-password` answers the same for every address and sends a link only to an existing, active user, one without a password included, for whom it works as an invitation. The answer takes longer for an existing user, whose token is saved, so timing can still tell accounts apart. That matters most while registration is off, since registration already tells whether an email is taken ([ADR-0005](adr/0005-registration-reveals-taken-emails.md)).
+- Resending and forgot password send at most one email per user and purpose a minute. Inside the cooldown nothing is sent and the answer stays the same.
+- A reset sets a new password following the registration rules and confirms the email, since the link reached the inbox. It ends the user's sessions ([Security stamp](#security-stamp)) and signs nobody in: the browser lands on the login page with a message.
+
+### Delivery
+
+- Emails wait in an in-process queue, a `Channel` that a `BackgroundService` reads, and MailKit sends each over a connection of its own ([ADR-0007](adr/0007-in-process-email-queue.md)). A failure is logged as a warning without a retry, and emails still queued when the process stops are lost. The queue holds 10,000 emails; when it is full a new email is dropped with a warning naming the user ID, and the request answers as usual.
+- Templates are English plain text and HTML with `Branding__Name` in the subject, written in Infrastructure; Slice 11 localizes them.
+- Logs name the user by ID and never contain addresses, tokens or links. A failed delivery logs the error type only, since server replies can repeat the address.
 
 ## Abuse protection
 
 - Account lockout stored in the database, effective across replicas.
-- The built-in rate limiter on login, register, email validation and token endpoints, by IP. Counters are per replica, which is accepted because lockout is the primary defense.
+- The built-in rate limiter on login, register, email validation, forgot password, resend confirmation and token endpoints, by IP. Counters are per replica, which is accepted because lockout is the primary defense.
 
 ## Logging
 
@@ -261,7 +288,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 - **Unit:** xUnit and NSubstitute.
 - **Architecture:** NetArchTest enforces the layering rules on every build.
-- **Integration:** Testcontainers with real PostgreSQL, SQL Server and Redis, including the end-to-end Authorization Code Flow on both databases.
+- **Integration:** Testcontainers with real PostgreSQL, SQL Server, Redis and Mailpit, including the end-to-end Authorization Code Flow on both databases.
 
 ## Repository
 

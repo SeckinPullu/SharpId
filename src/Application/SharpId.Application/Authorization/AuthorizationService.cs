@@ -79,7 +79,7 @@ public sealed class AuthorizationService(
     public async Task<IReadOnlyList<UserClaim>?> GetUserInfoAsync(
         Guid userId, IReadOnlyCollection<string> scopes, CancellationToken cancellationToken = default)
     {
-        var user = await FindActiveUserAsync(new UserSession(userId, null), cancellationToken);
+        var user = await FindActiveUserAsync(userId, cancellationToken);
 
         if (user is null)
         {
@@ -119,9 +119,27 @@ public sealed class AuthorizationService(
     {
         var client = await clients.FindAsync(request.ClientId, cancellationToken);
 
-        return client is null ? (null, null) : (client, await FindActiveUserAsync(request.Session, cancellationToken));
+        return client is null ? (null, null) : (client, await FindSessionUserAsync(request.Session, cancellationToken));
     }
 
-    private async Task<User?> FindActiveUserAsync(UserSession? session, CancellationToken cancellationToken) =>
-        session is null ? null : await users.FindWithRolesAsync(session.UserId, cancellationToken) is { IsActive: true } user ? user : null;
+    private async Task<User?> FindActiveUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        await users.FindWithRolesAsync(userId, cancellationToken) is { IsActive: true } user ? user : null;
+
+    // A session started before the password last changed ends here, where the user is read anyway.
+    private async Task<User?> FindSessionUserAsync(UserSession? session, CancellationToken cancellationToken)
+    {
+        if (session is null || await FindActiveUserAsync(session.UserId, cancellationToken) is not { } user)
+        {
+            return null;
+        }
+
+        if (user.SecurityStamp != session.SecurityStamp)
+        {
+            logger.LogInformation("Session of user {UserId} ended because their password changed", user.Id);
+
+            return null;
+        }
+
+        return user;
+    }
 }

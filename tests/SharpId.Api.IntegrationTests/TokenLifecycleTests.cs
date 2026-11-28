@@ -236,6 +236,57 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
     }
 
     [Fact]
+    public async Task Token_pruning_removes_user_tokens_that_expired_more_than_a_day_ago()
+    {
+        var (factory, connectionString) = await StartAsync();
+        await using var host = factory;
+        var now = DateTimeOffset.UtcNow;
+        var old = await SaveUserWithTokenAsync(factory, "old@example.com", now.AddDays(-3), TimeSpan.FromDays(1));
+        var recentlyExpired = await SaveUserWithTokenAsync(factory, "recent@example.com", now.AddHours(-3), TimeSpan.FromHours(1));
+        var valid = await SaveUserWithTokenAsync(factory, "valid@example.com", now.AddHours(-1), TimeSpan.FromHours(24));
+
+        await RunJobAsync(factory, "token-pruning");
+
+        var remaining = $"SELECT COUNT(*) FROM {database.Quote("UserTokens")} WHERE {database.Quote("UserId")} = ";
+        Assert.Equal(0, await database.ScalarAsync<int>(connectionString, remaining + Literal(old)));
+        Assert.Equal(1, await database.ScalarAsync<int>(connectionString, remaining + Literal(recentlyExpired)));
+        Assert.Equal(1, await database.ScalarAsync<int>(connectionString, remaining + Literal(valid)));
+        Assert.Equal(3, await database.ScalarAsync<int>(connectionString, $"SELECT COUNT(*) FROM {database.Quote("Users")}"));
+    }
+
+    [Fact]
+    public async Task Token_pruning_removes_expired_user_tokens_in_batches()
+    {
+        var (factory, connectionString) = await StartAsync();
+        await using var host = factory;
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+
+            // Two tokens per user, the most a user can hold, make 1,500 expired tokens.
+            for (var index = 0; index < 750; index++)
+            {
+                var user = User.Register($"user{index}@example.com", "not-a-real-hash");
+                user.IssueToken(UserTokenPurpose.EmailConfirmation, RandomHash(), now.AddDays(-3), TimeSpan.FromHours(1));
+                user.IssueToken(UserTokenPurpose.PasswordReset, RandomHash(), now.AddDays(-3), TimeSpan.FromHours(1));
+                await users.AddAsync(user, Cancellation);
+            }
+
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Cancellation);
+        }
+
+        var recent = await SaveUserWithTokenAsync(factory, "recent@example.com", now.AddHours(-3), TimeSpan.FromHours(1));
+
+        await RunJobAsync(factory, "token-pruning");
+
+        var tokens = $"SELECT COUNT(*) FROM {database.Quote("UserTokens")}";
+        Assert.Equal(1, await database.ScalarAsync<int>(connectionString, tokens));
+        Assert.Equal(1, await database.ScalarAsync<int>(connectionString, $"{tokens} WHERE {database.Quote("UserId")} = {Literal(recent)}"));
+    }
+
+    [Fact]
     public async Task Log_retention_removes_entries_older_than_the_retention_in_batches()
     {
         var (factory, connectionString) = await StartAsync();
@@ -412,6 +463,21 @@ public abstract class TokenLifecycleTests(DatabaseFixture database)
 
         return (await tokens.GetIdAsync(token, Cancellation))!;
     }
+
+    private static async Task<Guid> SaveUserWithTokenAsync(SharpIdFactory factory, string email, DateTimeOffset issuedAt, TimeSpan lifetime)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var user = User.Register(email, "not-a-real-hash");
+        user.IssueToken(UserTokenPurpose.PasswordReset, RandomHash(), issuedAt, lifetime);
+        await scope.ServiceProvider.GetRequiredService<IUserRepository>().AddAsync(user, Cancellation);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Cancellation);
+
+        return user.Id;
+    }
+
+    private static string Literal(Guid id) => $"'{id}'";
+
+    private static string RandomHash() => Convert.ToBase64String(SHA256.HashData(Guid.NewGuid().ToByteArray()));
 
     private static async Task<List<string>> TokenIdsAsync(SharpIdFactory factory)
     {

@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SharpId.Api.IntegrationTests.Infrastructure;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Domain.Entities;
@@ -304,6 +308,33 @@ public abstract partial class AccountTests(DatabaseFixture database)
         Assert.Equal(HttpStatusCode.Redirect, logout.StatusCode);
         Assert.Equal("/account/login", logout.Headers.Location?.OriginalString);
         Assert.Equal(HttpStatusCode.Redirect, home.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false, HttpStatusCode.Redirect)]
+    [InlineData(true, HttpStatusCode.OK)]
+    public async Task A_session_cookie_without_a_security_stamp_is_rejected(bool withStamp, HttpStatusCode expected)
+    {
+        var (factory, _) = await StartAsync();
+        await using var _ = factory;
+        var userId = await SaveUserAsync(factory, "ada@example.com");
+        Claim[] claims = withStamp
+            ? [new("sub", userId.ToString()), new("sharpid.security_stamp", "any-stamp")]
+            : [new("sub", userId.ToString())];
+        var cookie = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme).TicketDataFormat
+            .Protect(new AuthenticationTicket(
+                new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)),
+                CookieAuthenticationDefaults.AuthenticationScheme));
+        using var browser = factory.CreateBrowser();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Add("Cookie", $"{SessionCookie}{cookie}");
+
+        using var response = await browser.SendAsync(request, Cancellation);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(!withStamp, response.Headers.TryGetValues("Set-Cookie", out var cookies)
+            && cookies.Any(value => value.StartsWith(SessionCookie + ";", StringComparison.Ordinal)));
     }
 
     [Fact]

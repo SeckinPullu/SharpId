@@ -110,3 +110,7 @@ button.secondary {
 .scopes {
   padding-left: 1.25rem;
 }
+
+.notice {
+  color: var(--success);
+}

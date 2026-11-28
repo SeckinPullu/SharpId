@@ -1,5 +1,6 @@
 using FluentValidation;
 using Mapster;
+using Microsoft.Extensions.Logging;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
@@ -20,7 +21,8 @@ public sealed class UserManagementService(
     IValidator<CreateUserRequest> createValidator,
     IValidator<UpdateUserRequest> updateValidator,
     IValidator<SetPasswordRequest> passwordValidator,
-    TypeAdapterConfig mapping)
+    TypeAdapterConfig mapping,
+    ILogger<UserManagementService> logger)
 {
     /// <summary>Users in Id order that match the filter; a role name no role can have matches nobody.</summary>
     public async Task<Result<Page<UserDto>>> ListAsync(UserFilter filter, PageRequest page, CancellationToken cancellationToken = default)
@@ -102,7 +104,7 @@ public sealed class UserManagementService(
         return await SaveAsync(user.Value, cancellationToken);
     }
 
-    /// <summary>Sets a new password; sessions and tokens stay.</summary>
+    /// <summary>Sets a new password, which ends the user's sessions and revokes their tokens; consents stay.</summary>
     public async Task<Result> SetPasswordAsync(Guid id, SetPasswordRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -112,7 +114,14 @@ public sealed class UserManagementService(
             return Result.Failure(errors);
         }
 
-        return await ChangeAsync(id, user => user.ChangePasswordHash(passwordHasher.Hash(request.Password!)), cancellationToken);
+        var changed = await ChangeAsync(id, user => user.SetPassword(passwordHasher.Hash(request.Password!)), cancellationToken);
+
+        if (changed.IsSuccess)
+        {
+            await grants.RevokeAfterPasswordChangeAsync(id, logger);
+        }
+
+        return changed;
     }
 
     public Task<Result> ActivateAsync(Guid id, CancellationToken cancellationToken = default) =>
