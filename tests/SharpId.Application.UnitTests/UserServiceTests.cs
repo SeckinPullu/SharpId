@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -7,6 +8,7 @@ using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
 using SharpId.Application.Users;
 using SharpId.Application.Options;
+using SharpId.Domain;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;
@@ -23,6 +25,9 @@ public sealed class UserServiceTests
     private readonly IEmailSender _sender = Substitute.For<IEmailSender>();
     private readonly RegistrationOptions _registration = new();
     private readonly EmailOptions _email = new();
+    private readonly LockoutOptions _lockout = new();
+    private readonly TestClock _clock = new(new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly TestLogger<UserService> _logger = new();
 
     public UserServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
 
@@ -298,6 +303,342 @@ public sealed class UserServiceTests
         _hasher.DidNotReceiveWithAnyArgs().Verify(default!, default!);
     }
 
+    [Fact]
+    public async Task A_wrong_password_is_counted_and_saved()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+
+        await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal(1, user.AccessFailedCount);
+        Assert.Equal(_clock.Now, user.LastFailedAt);
+        Assert.Null(user.LockoutEnd);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_last_allowed_wrong_password_locks_the_user_and_logs_the_user_id_only()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        var service = CreateService();
+
+        for (var attempt = 0; attempt < _lockout.MaxFailedAttempts; attempt++)
+        {
+            Assert.Equal([UserErrors.InvalidCredentials], (await service.SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation)).Errors);
+        }
+
+        Assert.Equal(_clock.Now + _lockout.Duration, user.LockoutEnd);
+        var locked = Assert.Single(_logger.Entries, entry => entry.Message.Contains("locked out", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, locked.Level);
+        Assert.Equal($"User {user.Id} locked out", locked.Message);
+        Assert.DoesNotContain(_logger.Entries, entry => entry.Message.Contains(Email, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task During_a_lockout_even_the_right_password_fails_without_being_checked()
+    {
+        var user = GivenLockedOutUser(PasswordVerification.Success);
+        _hasher.ClearReceivedCalls();
+        _unitOfWork.ClearReceivedCalls();
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        _hasher.Received(1).SimulateVerification(Password);
+        _hasher.DidNotReceiveWithAnyArgs().Verify(default!, default!);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(_lockout.MaxFailedAttempts, user.AccessFailedCount);
+        Assert.Contains(_logger.Entries, entry => entry.Message == $"Sign-in attempt for user {user.Id} during a lockout");
+    }
+
+    [Fact]
+    public async Task Once_the_lockout_ends_the_right_password_signs_in_and_clears_the_count()
+    {
+        var user = GivenLockedOutUser(PasswordVerification.Success);
+        _unitOfWork.ClearReceivedCalls();
+        _clock.Now = user.LockoutEnd!.Value;
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LockoutEnd);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Once_the_lockout_ends_a_wrong_password_starts_a_fresh_count()
+    {
+        var user = GivenLockedOutUser(PasswordVerification.Failed);
+        _clock.Now = user.LockoutEnd!.Value;
+
+        await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal(1, user.AccessFailedCount);
+        Assert.Null(user.LockoutEnd);
+    }
+
+    [Fact]
+    public async Task A_successful_sign_in_clears_earlier_failures()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        var service = CreateService();
+        await service.SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+        _hasher.Verify(StoredHash, Password).Returns(PasswordVerification.Success);
+
+        Assert.True((await service.SignInAsync(new SignInRequest(Email, Password), Cancellation)).IsSuccess);
+
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LastFailedAt);
+        await _unitOfWork.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_wrong_password_for_an_inactive_user_is_not_counted()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        user.Deactivate();
+
+        await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal(0, user.AccessFailedCount);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Unknown_emails_and_users_without_a_password_save_nothing()
+    {
+        var passwordless = User.Create("nopass@example.com", passwordHash: null);
+        _users.FindByEmailAsync("nopass@example.com", Arg.Any<CancellationToken>()).Returns(passwordless);
+        var service = CreateService();
+
+        await service.SignInAsync(new SignInRequest(Email, Password), Cancellation);
+        await service.SignInAsync(new SignInRequest("nopass@example.com", Password), Cancellation);
+
+        Assert.Equal(0, passwordless.AccessFailedCount);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_failure_that_loses_a_race_is_counted_again_on_the_user_read_afresh()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+
+        // The concurrent request saved a failure of its own.
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.AccessFailedCount), 1);
+            SetStored<DateTimeOffset?>(user, nameof(User.LastFailedAt), _clock.Now);
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        Assert.Equal(2, user.AccessFailedCount);
+        await _users.Received(1).ReloadAsync(user, Arg.Any<CancellationToken>());
+        await _unitOfWork.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_failure_read_afresh_after_a_concurrent_lockout_is_not_counted()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.AccessFailedCount), _lockout.MaxFailedAttempts);
+            SetStored<DateTimeOffset?>(user, nameof(User.LockoutEnd), _clock.Now.AddMinutes(10));
+
+            return true;
+        });
+
+        await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal(_lockout.MaxFailedAttempts, user.AccessFailedCount);
+        Assert.Equal(_clock.Now.AddMinutes(10), user.LockoutEnd);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_failure_is_retried_once_per_allowed_attempt_and_then_fails_generically_with_a_warning()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ConcurrencyConflictException());
+
+        // The stored user never changes, as if every write that beat this one were undone again.
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.AccessFailedCount), 0);
+            SetStored<DateTimeOffset?>(user, nameof(User.LastFailedAt), null);
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        await _unitOfWork.Received(_lockout.MaxFailedAttempts + 1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _users.Received(_lockout.MaxFailedAttempts).ReloadAsync(user, Arg.Any<CancellationToken>());
+        AssertGaveUpWithWarning(user);
+    }
+
+    [Fact]
+    public async Task A_successful_sign_in_write_gives_up_after_three_retries_and_fails_generically_with_a_warning()
+    {
+        var user = GivenUser(PasswordVerification.SuccessRehashNeeded);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ConcurrencyConflictException());
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.PasswordHash), StoredHash);
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        await _unitOfWork.Received(4).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _users.Received(3).ReloadAsync(user, Arg.Any<CancellationToken>());
+        AssertGaveUpWithWarning(user);
+    }
+
+    [Fact]
+    public async Task A_failure_read_afresh_after_a_concurrent_deactivation_is_not_counted()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.AccessFailedCount), 0);
+            SetStored<DateTimeOffset?>(user, nameof(User.LastFailedAt), null);
+            user.Deactivate();
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        Assert.Equal(0, user.AccessFailedCount);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_right_password_loses_to_a_concurrent_deactivation()
+    {
+        var user = GivenUser(PasswordVerification.SuccessRehashNeeded);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.PasswordHash), StoredHash);
+            user.Deactivate();
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_right_password_loses_to_a_lockout_started_concurrently()
+    {
+        var user = GivenUser(PasswordVerification.SuccessRehashNeeded);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetStored(user, nameof(User.PasswordHash), StoredHash);
+            SetStored(user, nameof(User.AccessFailedCount), _lockout.MaxFailedAttempts);
+            SetStored<DateTimeOffset?>(user, nameof(User.LockoutEnd), _clock.Now.AddMinutes(10));
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        Assert.Equal(_clock.Now.AddMinutes(10), user.LockoutEnd);
+        Assert.Equal(StoredHash, user.PasswordHash);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_right_password_loses_to_a_password_set_concurrently()
+    {
+        var user = GivenUser(PasswordVerification.Failed);
+        var service = CreateService();
+        await service.SignInAsync(new SignInRequest(Email, "Wrong-Pass-1"), Cancellation);
+        _hasher.Verify(StoredHash, Password).Returns(PasswordVerification.Success);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            user.SetPassword("hash:Sharp-Id-2027");
+
+            return true;
+        });
+
+        var result = await service.SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+    }
+
+    [Fact]
+    public async Task A_right_password_for_a_user_deleted_concurrently_fails()
+    {
+        var user = GivenUser(PasswordVerification.SuccessRehashNeeded);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ConcurrencyConflictException());
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.Equal([UserErrors.InvalidCredentials], result.Errors);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_hash_upgraded_by_a_concurrent_sign_in_is_kept()
+    {
+        var user = GivenUser(PasswordVerification.SuccessRehashNeeded);
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new ConcurrencyConflictException(), _ => Task.FromResult(1));
+        _users.ReloadAsync(user, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            user.UpgradePasswordHash("hash:upgraded-elsewhere");
+
+            return true;
+        });
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("hash:upgraded-elsewhere", user.PasswordHash);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    private void AssertGaveUpWithWarning(User user)
+    {
+        var warning = Assert.Single(_logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Contains(user.Id.ToString(), warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Email, warning.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private User GivenLockedOutUser(PasswordVerification verification)
+    {
+        var user = GivenUser(verification);
+
+        for (var attempt = 0; attempt < _lockout.MaxFailedAttempts; attempt++)
+        {
+            user.RecordFailedSignIn(_clock.Now, new LockoutPolicy(_lockout.MaxFailedAttempts, _lockout.FailureWindow, _lockout.Duration));
+        }
+
+        return user;
+    }
+
     private User GivenUser(PasswordVerification verification)
     {
         var user = User.Register(Email, StoredHash);
@@ -325,8 +666,13 @@ public sealed class UserServiceTests
                 TimeProvider.System,
                 NullLogger<AccountEmailService>.Instance),
             _registration,
+            _lockout,
             new EmailAvailabilityRequestValidator(),
             new RegisterUserRequestValidator(),
             new SignInRequestValidator(),
-            NullLogger<UserService>.Instance);
+            _clock,
+            _logger);
+
+    private static void SetStored<T>(User user, string property, T value) =>
+        typeof(User).GetProperty(property)!.SetValue(user, value);
 }

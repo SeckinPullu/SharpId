@@ -210,14 +210,14 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - A user is created active with email, an optional password, first name, last name and phone, also while registration is off; no email is sent until an admin asks for one. Without a password the stored hash is null, and signing in fails the same way as for an unknown email. Passwords follow the registration rules.
 - First and last names are trimmed, at most 100 characters and free of control characters; phone numbers use E.164 (`+905551234567`). Blank values are stored as null.
 - `PUT /api/v1/users/{id}` replaces email, first name, last name and phone, so a left-out value clears it. An email another user holds answers 409. New users and changed emails are always unconfirmed, and the Admin API cannot mark an email confirmed; an email that differs only in case keeps its confirmation.
-- `POST .../password` sets a password and `.../activate` and `.../deactivate` toggle the user. No call removes a password or forces a change at the next sign-in. Setting a password ends the user's sessions and revokes their tokens ([Security stamp](#security-stamp)). Deactivating revokes none, since exchanges and `userinfo` already reject inactive users, but it voids every link sent to the user. Changing the email to a different address voids them too.
+- `POST .../password` sets a password, `.../unlock` lifts a lockout ([Lockout](#lockout)), and `.../activate` and `.../deactivate` toggle the user. No call removes a password or forces a change at the next sign-in. Setting a password ends the user's sessions and revokes their tokens ([Security stamp](#security-stamp)). Deactivating revokes none, since exchanges and `userinfo` already reject inactive users, but it voids every link sent to the user. Changing the email to a different address voids them too.
 - `POST .../send-confirmation` and `.../send-password-reset` send a new link at once, without the cooldown, and answer 204. They answer 404 for an unknown user, then 409 with `user.inactive` for an inactive user, then 409 with `Email__Provider=None` or, for the confirmation, an email already confirmed; a 409 issues no token and sends nothing. For a user without a password the reset link works as an invitation.
 - Delete removes the user's authorizations and tokens first and then the user, so a failure leaves no orphaned consent and a retry is safe.
-- A user reads as `id`, `email`, `emailConfirmed`, `firstName`, `lastName`, `phoneNumber`, `isActive`, `hasPassword`, `createdAt` and `updatedAt`; roles are read through their own endpoint.
+- A user reads as `id`, `email`, `emailConfirmed`, `firstName`, `lastName`, `phoneNumber`, `isActive`, `hasPassword`, `lockedUntil`, `createdAt` and `updatedAt`; roles are read through their own endpoint. `lockedUntil` is the end of a lockout in force at the read, and null otherwise.
 - Users are listed in `Id` order and filtered by exact email through the blind index (`?email=`) and by role (`?role=`); the filters combine, and an unknown role gives an empty list.
 - A role reads as `name`, `description`, `createdAt` and `updatedAt`. Its `name` is unique and matches `^[a-z0-9][a-z0-9._:-]{0,63}$`, so a lookup with any other name finds nothing on every provider, and the `description` has at most 1000 characters. The name never changes. Role names are not personal data and are stored in plain text. Users hold roles through a `UserRoles` table, without a limit per user; many roles make access tokens larger.
 - Deleting a role removes it from every user; access tokens already issued keep it until they expire.
-- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role. Users also have `POST /api/v1/users/{id}/send-confirmation` and `.../send-password-reset`.
+- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role. Users also have `POST /api/v1/users/{id}/send-confirmation` and `.../send-password-reset`, and `POST /api/v1/users/{id}/unlock`, which answers 204, or 404 for an unknown user.
 - Roles are managed through the Admin API only; the bootstrap declares none.
 
 ### Conventions
@@ -259,8 +259,29 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 ## Abuse protection
 
-- Account lockout stored in the database, effective across replicas.
-- The built-in rate limiter on login, register, email validation, forgot password, resend confirmation and token endpoints, by IP. Counters are per replica, which is accepted because lockout is the primary defense.
+### Lockout
+
+- Lockout is stored on the user in the database, so it holds across replicas. It cannot be turned off.
+- Only a wrong password for an active user who has a password counts; an unknown email, a user without a password and an inactive user never do.
+- The failure window slides from the last failure: a failure more than `Lockout__FailureWindow` after the previous one starts the count again. The failure that reaches `Lockout__MaxFailedAttempts` locks the user for `Lockout__Duration`.
+- Defaults: 5 attempts (3 to 20), 15 minutes of lockout (1 minute to 1 day) and a 1 hour window (1 minute to 1 day). Startup fails outside these ranges.
+- During a lockout the password is not checked: sign-in spends a simulated verification, as for an unknown email, and answers "Invalid email or password." whatever the password. The UI never mentions the lockout, attempts during it are not counted, and no email is sent.
+- A successful sign-in, setting a password (a reset or the Admin API's `POST .../password`) and the Admin API's `POST .../unlock` clear the count. An ended lockout counts as none, and the next failure starts a new count.
+- `User` has a `Version` concurrency token ([ADR-0008](adr/0008-user-version-concurrency-token.md)). After a concurrency conflict, sign-in writes read the user again and retry: counting a failure up to `Lockout__MaxFailedAttempts` times, clearing the count or upgrading the hash up to 3 times. A reread that finds a lockout, an inactive user or a renewed security stamp ends the attempt. Once the retries run out the answer is "Invalid email or password." with a warning naming the user ID. Other writes keep their error path, 409 in the Admin API.
+- Requests already past the lockout check when it starts are still verified, so concurrency can let a few guesses more than the limit through; the per-IP rate limit bounds that.
+- A wrong password for an active user saves the count, which an unknown email does not, so timing can still tell accounts apart, as with forgot password. The per-IP rate limit slows such probing.
+- The start of a lockout and attempts during one are logged at `Information` with the user ID.
+
+### Rate limiting
+
+- The built-in ASP.NET Core rate limiter with sliding windows of 6 segments, partitioned by client IP: `RemoteIpAddress` after the forwarded headers, with IPv6 addresses grouped by their /64 prefix. Without `Proxy__KnownNetworks` every client behind a proxy shares the proxy's address and its limit.
+- Counters are per replica, which is accepted because lockout is the primary defense.
+- `Account`, 20 requests a minute by default: the POSTs of login, register, forgot password, resend confirmation, reset password and confirm email, and `/account/validate-email`, sharing one count per IP.
+- `Token`, 120 requests a minute by default: `/connect/token`, counted before OpenIddict rejects a request.
+- GET pages, authorize, `userinfo`, end session and the Admin API are not limited.
+- `RateLimiting__Enabled` defaults to on. `RateLimiting__Account__PermitLimit`, `__Account__Window`, `__Token__PermitLimit` and `__Token__Window` set the policies, from 1 to 10,000 requests and from 1 second to 1 hour. Startup fails outside these ranges.
+- A rejected request gets 429 with `Retry-After` set to the policy's window, since the sliding window limiter gives no earlier time. The forms get a plain page saying "Too many attempts. Try again in a minute.", in English until Slice 11; `/account/validate-email` and `/connect/token` get an empty body.
+- Rejections are logged at `Information` with the policy and the path, never the IP.
 
 ## Logging
 
@@ -310,7 +331,8 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 | 7b | Users and roles | `Role`, user and role endpoints, `role` claim |
 | 8 | Cache | `ICacheService`, Memory, Redis |
 | 9 | Email | SMTP, email confirmation, password reset |
-| 10 | Hardening | Lockout, rate limiting, TOTP MFA, recovery codes |
+| 10 | Hardening | Lockout, rate limiting |
+| 10b | MFA | TOTP MFA, recovery codes |
 | 11 | UI | Localization, branding |
 | 12 | Secret rotation | Re-encryption, blind index and key rewrap |
 | 13 | Distribution | Image, GHCR, Compose, Swarm, Kubernetes samples, docs |

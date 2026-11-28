@@ -7,6 +7,7 @@ using SharpId.Application.Abstractions.Security;
 using SharpId.Application.Common;
 using SharpId.Application.Roles;
 using SharpId.Application.Users;
+using SharpId.Domain;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;
@@ -21,6 +22,7 @@ public sealed class UserManagementServiceTests
     private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
     private readonly IUserGrantStore _grants = Substitute.For<IUserGrantStore>();
     private readonly TestLogger<UserManagementService> _logger = new();
+    private readonly TestClock _clock = new(new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero));
 
     public UserManagementServiceTests() => _hasher.Hash(Arg.Any<string>()).Returns(call => "hash:" + call.Arg<string>());
 
@@ -240,6 +242,61 @@ public sealed class UserManagementServiceTests
         Assert.True((await Service().RemoveRoleAsync(user.Id, "admin", Cancellation)).IsSuccess);
     }
 
+    [Fact]
+    public async Task Unlocking_lifts_the_lockout_and_forgets_the_failures()
+    {
+        var user = Stored();
+        LockOut(user);
+
+        Assert.True((await Service().UnlockAsync(user.Id, Cancellation)).IsSuccess);
+
+        Assert.False(user.IsLockedOut(_clock.Now));
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LastFailedAt);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Unlocking_a_missing_user_is_not_found()
+    {
+        Assert.Equal([UserErrors.NotFound], (await Service().UnlockAsync(Guid.NewGuid(), Cancellation)).Errors);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_user_reads_as_locked_until_the_lockout_ends()
+    {
+        var user = Stored();
+        var lockoutEnd = LockOut(user);
+        var service = Service();
+
+        var locked = await service.GetAsync(user.Id, Cancellation);
+        _clock.Now = lockoutEnd;
+        var ended = await service.GetAsync(user.Id, Cancellation);
+
+        Assert.Equal(lockoutEnd, locked.Value.LockedUntil);
+        Assert.Null(ended.Value.LockedUntil);
+    }
+
+    [Fact]
+    public async Task A_user_with_failures_below_the_limit_reads_as_not_locked()
+    {
+        var user = Stored();
+        user.RecordFailedSignIn(_clock.Now, new LockoutPolicy(5, TimeSpan.FromHours(1), TimeSpan.FromMinutes(15)));
+
+        Assert.Null((await Service().GetAsync(user.Id, Cancellation)).Value.LockedUntil);
+    }
+
+    private DateTimeOffset LockOut(User user)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            user.RecordFailedSignIn(_clock.Now, new LockoutPolicy(3, TimeSpan.FromHours(1), TimeSpan.FromMinutes(15)));
+        }
+
+        return _clock.Now.AddMinutes(15);
+    }
+
     private User Stored()
     {
         var user = User.Register(Email, "hash");
@@ -262,6 +319,7 @@ public sealed class UserManagementServiceTests
             new UpdateUserRequestValidator(),
             new SetPasswordRequestValidator(),
             mapping,
+            _clock,
             _logger);
     }
 }

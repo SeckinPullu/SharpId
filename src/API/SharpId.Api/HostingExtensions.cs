@@ -46,7 +46,9 @@ internal static class HostingExtensions
             .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName)
             .AddValidatedOptions<BootstrapOptions>(builder.Configuration, BootstrapOptions.SectionName)
             .AddValidatedOptions<ApiDocsOptions>(builder.Configuration, ApiDocsOptions.SectionName)
-            .AddValidatedOptions<EmailOptions>(builder.Configuration, EmailOptions.SectionName);
+            .AddValidatedOptions<EmailOptions>(builder.Configuration, EmailOptions.SectionName)
+            .AddValidatedOptions<LockoutOptions>(builder.Configuration, LockoutOptions.SectionName)
+            .AddValidatedOptions<RateLimitingOptions>(builder.Configuration, RateLimitingOptions.SectionName);
 
         // Application services and views take plain options, since Application stays free of Microsoft.Extensions.Options.
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<RegistrationOptions>>().Value);
@@ -54,6 +56,7 @@ internal static class HostingExtensions
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<ServerOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BootstrapOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<EmailOptions>>().Value);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<LockoutOptions>>().Value);
 
         builder.Services.AddSharpIdLogging(builder.Configuration);
         builder.Services.AddFieldEncryption();
@@ -72,6 +75,7 @@ internal static class HostingExtensions
         builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);
         builder.Services.AddForwardedHeaders();
+        builder.Services.AddSharpIdRateLimiting();
         builder.Services.AddSessionCookie();
         builder.Services.AddSingleton<ConfirmationTickets>();
         builder.Services.AddAntiforgery();
@@ -105,6 +109,9 @@ internal static class HostingExtensions
             api => api.UseExceptionHandler().UseStatusCodePages());
         app.UseMiddleware<AdminApiGate>();
         app.UseStaticFiles();
+
+        // Before authentication, where OpenIddict answers token requests it rejects, so those count too.
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();

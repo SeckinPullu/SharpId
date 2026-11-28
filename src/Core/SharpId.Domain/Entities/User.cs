@@ -21,6 +21,7 @@ public sealed class User : ITimestamped
         PasswordHash = passwordHash;
         IsActive = true;
         SecurityStamp = NewSecurityStamp();
+        Version = Guid.NewGuid();
     }
 
     public Guid Id { get; private set; }
@@ -42,6 +43,17 @@ public sealed class User : ITimestamped
 
     /// <summary>Sessions carry it and end once it changes, which only setting a password does.</summary>
     public string SecurityStamp { get; private set; } = string.Empty;
+
+    /// <summary>Wrong passwords counted since <see cref="LastFailedAt"/> fell outside the failure window or a lockout ended.</summary>
+    public int AccessFailedCount { get; private set; }
+
+    public DateTimeOffset? LastFailedAt { get; private set; }
+
+    /// <summary>Sign-in is refused until then, and a past value means the lockout has ended.</summary>
+    public DateTimeOffset? LockoutEnd { get; private set; }
+
+    /// <summary>Changes on every save that updates the user, so a write based on an outdated read fails.</summary>
+    public Guid Version { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -101,7 +113,7 @@ public sealed class User : ITimestamped
 
     public void ConfirmEmail() => EmailConfirmed = true;
 
-    /// <summary>Sets a new password, which ends the user's sessions and voids an outstanding reset link.</summary>
+    /// <summary>Sets a new password, which ends the user's sessions, voids an outstanding reset link and lifts a lockout.</summary>
     public void SetPassword(string passwordHash)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
@@ -109,6 +121,7 @@ public sealed class User : ITimestamped
         PasswordHash = passwordHash;
         SecurityStamp = NewSecurityStamp();
         DropToken(UserTokenPurpose.PasswordReset);
+        ClearAccessFailures();
     }
 
     /// <summary>Stores a stronger hash of the same password, so sessions stay.</summary>
@@ -118,6 +131,60 @@ public sealed class User : ITimestamped
 
         PasswordHash = passwordHash;
     }
+
+    public bool IsLockedOut(DateTimeOffset now) => LockoutEnd > now;
+
+    /// <summary>The end of a lockout still in force at <paramref name="now"/>, or null.</summary>
+    public DateTimeOffset? LockedUntil(DateTimeOffset now) => IsLockedOut(now) ? LockoutEnd : null;
+
+    /// <summary>Counts a wrong password and returns true when it is the one that locks the user.</summary>
+    public bool RecordFailedSignIn(DateTimeOffset now, LockoutPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+
+        // Sign-in never checks a password during a lockout, so nothing is counted then.
+        if (IsLockedOut(now))
+        {
+            return false;
+        }
+
+        // The window slides from the last failure, and an ended lockout leaves a fresh count.
+        if (LockoutEnd is not null || LastFailedAt is not { } last || now - last > policy.FailureWindow)
+        {
+            AccessFailedCount = 0;
+            LockoutEnd = null;
+        }
+
+        AccessFailedCount++;
+        LastFailedAt = now;
+
+        if (AccessFailedCount < policy.MaxFailedAttempts)
+        {
+            return false;
+        }
+
+        LockoutEnd = now + policy.Duration;
+
+        return true;
+    }
+
+    /// <summary>Forgets counted failures and lifts a lockout, returning false when there was nothing to clear.</summary>
+    public bool ClearAccessFailures()
+    {
+        if (AccessFailedCount == 0 && LastFailedAt is null && LockoutEnd is null)
+        {
+            return false;
+        }
+
+        AccessFailedCount = 0;
+        LastFailedAt = null;
+        LockoutEnd = null;
+
+        return true;
+    }
+
+    /// <summary>Lifts a lockout for an admin, so the user has every attempt again.</summary>
+    public void Unlock() => ClearAccessFailures();
 
     public void Activate() => IsActive = true;
 

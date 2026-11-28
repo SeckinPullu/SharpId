@@ -5,6 +5,7 @@ using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Primitives;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -12,6 +13,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using SharpId.Api.Authentication;
 using SharpId.Api.Filters;
+using SharpId.Api.Hosting;
 using SharpId.Api.Models;
 using SharpId.Application.Authorization;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -66,6 +68,7 @@ public sealed class AuthorizationController(
     }
 
     [HttpPost("~/connect/token")]
+    [EnableRateLimiting(RateLimiting.TokenPolicy)]
     [IgnoreAntiforgeryToken]
     [Produces("application/json")]
     public async Task<IActionResult> Exchange(CancellationToken cancellationToken)

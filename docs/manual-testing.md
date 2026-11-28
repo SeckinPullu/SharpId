@@ -135,6 +135,26 @@ Every email the server sends lands in Mailpit at `http://localhost:8025`. Mailpi
 
 7. Stop Mailpit with `docker compose -f docker-compose.dev.yml stop mailpit` and ask for a reset: the page answers as before, and the log has `Sending the PasswordReset email for user ... failed` as a warning. `docker compose -f docker-compose.dev.yml start mailpit` brings it back; the lost email is not sent again.
 
+### Lockout and rate limiting
+
+1. On the login page sign in five times with the email you registered and a wrong password. Every attempt says "Invalid email or password.", and so does a sixth with the right password.
+2. `admin GET "/api/v1/users?email=you@example.com"` shows `lockedUntil` 15 minutes ahead. The log names the user by ID only:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml logs sharpid | grep "locked out\|during a lockout"
+   ```
+
+3. `admin POST /api/v1/users/<id>/unlock` answers 204, `lockedUntil` reads `null` again and the right password signs in. A password reset lifts a lockout too.
+4. Send 21 posts to the email validation helper: the antiforgery check answers 400 until the 20 requests a minute that every account form shares are used up, then the limiter answers 429 with `Retry-After`:
+
+   ```bash
+   for i in $(seq 21); do curl -s -o /dev/null -w "%{http_code} " -H "Content-Type: application/json" -d '{}' http://localhost:8080/account/validate-email; done; echo
+   curl -si -H "Content-Type: application/json" -d '{}' http://localhost:8080/account/validate-email | grep -i "^HTTP\|retry-after"
+   ```
+
+   The login page still opens, since GET pages are not limited, but submitting a form shows "Too many attempts. Try again in a minute." until the window has passed. `docker compose -f docker-compose.dev.yml logs sharpid | grep "Rate limit"` shows the policy and the path, without the IP.
+5. `/connect/token` allows 120 requests a minute, so the same loop with `seq 121` and `curl -X POST http://localhost:8080/connect/token` answers `invalid_request` until it ends in 429 with an empty body.
+
 ### Cache
 
 The server caches the clients it reads on authorize requests in Redis.

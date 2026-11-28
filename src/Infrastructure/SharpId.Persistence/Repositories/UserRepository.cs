@@ -31,6 +31,17 @@ internal sealed class UserRepository(SharpIdDbContext dbContext, IBlindIndexer i
     public async Task<User?> FindWithRolesAsync(Guid id, CancellationToken cancellationToken = default) =>
         await DbContext.Set<User>().Include(user => user.Roles).AsSingleQuery().SingleOrDefaultAsync(user => user.Id == id, cancellationToken);
 
+    public async Task<bool> ReloadAsync(User user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var entry = DbContext.Entry(user);
+        await entry.ReloadAsync(cancellationToken);
+
+        // Reloading a deleted row detaches the entity.
+        return entry.State != EntityState.Detached;
+    }
+
     public async Task<Page<User>> ListAsync(UserFilter filter, PageRequest page, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);

@@ -120,6 +120,18 @@ public sealed class StartupFailureTests
             With(("Email__Provider", "Smtp"), ("Email__Smtp__Password", Secret)));
 
     [Fact]
+    public Task Lockout_settings_out_of_range_stop_startup() =>
+        AssertStartupFailsAsync(
+            ["The field MaxFailedAttempts must be between 3 and 20.", "The field FailureWindow must be between 00:01:00 and 1.00:00:00."],
+            With(("Lockout__MaxFailedAttempts", "2"), ("Lockout__FailureWindow", "2.00:00:00")));
+
+    [Fact]
+    public Task Rate_limit_settings_out_of_range_stop_startup() =>
+        AssertStartupFailsAsync(
+            ["Account: The field Window must be between 00:00:01 and 01:00:00.", "Token: The field PermitLimit must be between 1 and 10000."],
+            With(("RateLimiting__Account__Window", "02:00:00"), ("RateLimiting__Token__PermitLimit", "0")));
+
+    [Fact]
     public Task Unreachable_database_stops_startup_while_auto_migration_is_on() =>
         AssertStartupFailsAsync(["SharpId stopped because of an unrecoverable error"], With());
 
