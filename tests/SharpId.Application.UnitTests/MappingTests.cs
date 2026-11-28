@@ -42,6 +42,13 @@ public sealed class MappingTests
             property => property.Name is nameof(User.SecurityStamp) or nameof(User.Tokens) or nameof(User.PasswordHash));
 
     [Fact]
+    public void The_dto_leaves_out_the_failure_count_and_the_version() =>
+        Assert.DoesNotContain(
+            typeof(UserDto).GetProperties(),
+            property => property.Name is nameof(User.AccessFailedCount) or nameof(User.LastFailedAt)
+                or nameof(User.LockoutEnd) or nameof(User.Version));
+
+    [Fact]
     public void Role_maps_to_its_dto() =>
         Assert.Equal("admin", Role.Create("admin", "Admins").Adapt<RoleDto>(ApplicationRegistration.CreateMappingConfig()).Name);
 }

@@ -24,7 +24,7 @@ public sealed class AccountEmailServiceTests
     private readonly IUserGrantStore _grants = Substitute.For<IUserGrantStore>();
     private readonly EmailOptions _options = new() { Provider = EmailProvider.Smtp };
     private readonly TestLogger<AccountEmailService> _logger = new();
-    private readonly Clock _clock = new(new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero));
+    private readonly TestClock _clock = new(new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero));
 
     public AccountEmailServiceTests()
     {
@@ -429,11 +429,4 @@ public sealed class AccountEmailServiceTests
             new ResetPasswordRequestValidator(),
             _clock,
             _logger);
-
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = now;
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 }

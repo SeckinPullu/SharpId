@@ -4,6 +4,12 @@ namespace SharpId.Domain.UnitTests;
 
 public sealed class UserTests
 {
+    private const int MaxFailedAttempts = 5;
+    private static readonly TimeSpan FailureWindow = TimeSpan.FromHours(1);
+    private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+    private static readonly LockoutPolicy Policy = new(MaxFailedAttempts, FailureWindow, LockoutDuration);
+    private static readonly DateTimeOffset Start = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public void Register_creates_an_active_unconfirmed_user_with_a_time_ordered_id()
     {
@@ -172,6 +178,180 @@ public sealed class UserTests
         Assert.False(user.RemoveRole(role));
         Assert.Empty(user.Roles);
     }
+
+    [Fact]
+    public void A_new_user_has_a_version_and_no_failures()
+    {
+        var user = User.Register("ada@example.com", "hash");
+
+        Assert.NotEqual(Guid.Empty, user.Version);
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LastFailedAt);
+        Assert.Null(user.LockoutEnd);
+        Assert.False(user.IsLockedOut(Start));
+    }
+
+    [Fact]
+    public void Failures_below_the_limit_are_counted_without_a_lockout()
+    {
+        var user = User.Register("ada@example.com", "hash");
+
+        for (var attempt = 1; attempt < MaxFailedAttempts; attempt++)
+        {
+            Assert.False(Fail(user, Start.AddMinutes(attempt)));
+        }
+
+        Assert.Equal(MaxFailedAttempts - 1, user.AccessFailedCount);
+        Assert.Equal(Start.AddMinutes(MaxFailedAttempts - 1), user.LastFailedAt);
+        Assert.Null(user.LockoutEnd);
+        Assert.False(user.IsLockedOut(Start.AddMinutes(MaxFailedAttempts - 1)));
+    }
+
+    [Fact]
+    public void The_failure_that_reaches_the_limit_locks_the_user_for_the_duration()
+    {
+        var user = User.Register("ada@example.com", "hash");
+        var last = Start.AddMinutes(MaxFailedAttempts - 1);
+
+        var locked = Enumerable.Range(0, MaxFailedAttempts).Select(attempt => Fail(user, Start.AddMinutes(attempt))).ToList();
+
+        Assert.Equal([false, false, false, false, true], locked);
+        Assert.Equal(last + LockoutDuration, user.LockoutEnd);
+        Assert.True(user.IsLockedOut(last + LockoutDuration - TimeSpan.FromTicks(1)));
+        Assert.False(user.IsLockedOut(last + LockoutDuration));
+        Assert.Equal(last + LockoutDuration, user.LockedUntil(last));
+        Assert.Null(user.LockedUntil(last + LockoutDuration));
+    }
+
+    [Fact]
+    public void A_failure_older_than_the_window_no_longer_counts()
+    {
+        var user = User.Register("ada@example.com", "hash");
+        Fail(user, Start);
+        Fail(user, Start.AddMinutes(1));
+        Fail(user, Start.AddMinutes(2));
+
+        Fail(user, Start.AddMinutes(2) + FailureWindow + TimeSpan.FromSeconds(1));
+
+        Assert.Equal(1, user.AccessFailedCount);
+    }
+
+    [Fact]
+    public void The_window_is_measured_from_the_last_failure()
+    {
+        var user = User.Register("ada@example.com", "hash");
+        var gap = FailureWindow - TimeSpan.FromMinutes(1);
+        var now = Start;
+
+        for (var attempt = 1; attempt < MaxFailedAttempts; attempt++)
+        {
+            Assert.False(Fail(user, now));
+            now += gap;
+        }
+
+        Assert.True(Fail(user, now));
+        Assert.Equal(now + LockoutDuration, user.LockoutEnd);
+    }
+
+    [Fact]
+    public void A_failure_exactly_one_window_after_the_last_still_counts()
+    {
+        var user = User.Register("ada@example.com", "hash");
+        Fail(user, Start);
+
+        Fail(user, Start + FailureWindow);
+
+        Assert.Equal(2, user.AccessFailedCount);
+    }
+
+    [Fact]
+    public void Failures_during_a_lockout_change_nothing()
+    {
+        var user = LockedOut();
+        var end = user.LockoutEnd;
+
+        Assert.False(Fail(user, end!.Value.AddMinutes(-1)));
+
+        Assert.Equal(MaxFailedAttempts, user.AccessFailedCount);
+        Assert.Equal(end, user.LockoutEnd);
+    }
+
+    [Fact]
+    public void A_failure_after_the_lockout_ended_starts_a_fresh_count()
+    {
+        var user = LockedOut();
+        var end = user.LockoutEnd!.Value;
+
+        Assert.False(Fail(user, end));
+
+        Assert.Equal(1, user.AccessFailedCount);
+        Assert.Equal(end, user.LastFailedAt);
+        Assert.Null(user.LockoutEnd);
+    }
+
+    [Fact]
+    public void Clearing_forgets_the_failures_and_lifts_the_lockout()
+    {
+        var user = LockedOut();
+
+        Assert.True(user.ClearAccessFailures());
+
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LastFailedAt);
+        Assert.Null(user.LockoutEnd);
+        Assert.False(user.ClearAccessFailures());
+    }
+
+    [Fact]
+    public void Unlock_gives_the_user_every_attempt_again()
+    {
+        var user = LockedOut();
+        var now = user.LockoutEnd!.Value.AddMinutes(-1);
+
+        user.Unlock();
+
+        Assert.False(user.IsLockedOut(now));
+        Assert.False(Fail(user, now));
+        Assert.Equal(1, user.AccessFailedCount);
+    }
+
+    [Fact]
+    public void SetPassword_lifts_the_lockout()
+    {
+        var user = LockedOut();
+
+        user.SetPassword("new");
+
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LastFailedAt);
+        Assert.Null(user.LockoutEnd);
+    }
+
+    [Fact]
+    public void UpgradePasswordHash_keeps_the_count()
+    {
+        var user = User.Register("ada@example.com", "hash");
+        Fail(user, Start);
+
+        user.UpgradePasswordHash("stronger");
+
+        Assert.Equal(1, user.AccessFailedCount);
+    }
+
+    private static User LockedOut()
+    {
+        var user = User.Register("ada@example.com", "hash");
+
+        for (var attempt = 0; attempt < MaxFailedAttempts; attempt++)
+        {
+            Fail(user, Start);
+        }
+
+        return user;
+    }
+
+    private static bool Fail(User user, DateTimeOffset now) =>
+        user.RecordFailedSignIn(now, Policy);
 
     private static User Confirmed(User user)
     {

@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SharpId.Api.Authentication;
 using SharpId.Api.Filters;
+using SharpId.Api.Hosting;
 using SharpId.Api.Models;
 using SharpId.Application.Users;
 using SharpId.Application.Common;
@@ -20,6 +22,7 @@ public sealed class AccountController(
         View(WithLinks(new LoginViewModel { ReturnUrl = returnUrl, PasswordReset = passwordReset }));
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     public async Task<IActionResult> Login(LoginViewModel model, CancellationToken cancellationToken)
     {
         var result = await users.SignInAsync(new SignInRequest(model.Email, model.Password), cancellationToken);
@@ -46,6 +49,7 @@ public sealed class AccountController(
     public IActionResult Register(string? returnUrl) => View(new RegisterViewModel { ReturnUrl = returnUrl });
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     [RequireRegistration]
     public async Task<IActionResult> Register(RegisterViewModel model, CancellationToken cancellationToken)
     {
@@ -70,6 +74,7 @@ public sealed class AccountController(
     }
 
     [HttpPost("validate-email")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     [RequireRegistration]
     [Consumes("application/json")]
     public async Task<IActionResult> ValidateEmail([FromBody] EmailAvailabilityRequest? request, CancellationToken cancellationToken)
@@ -81,6 +86,7 @@ public sealed class AccountController(
 
     /// <summary>Sends the confirmation link again to the signed-in user, or to the one the ticket names; the page never says whether it did.</summary>
     [HttpPost("resend-confirmation")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     [RequireEmail]
     public async Task<IActionResult> ResendConfirmation(ResendConfirmationViewModel model, CancellationToken cancellationToken)
     {
@@ -102,6 +108,7 @@ public sealed class AccountController(
     public IActionResult ConfirmEmail(string? token) => View(new ConfirmEmailViewModel { Token = token });
 
     [HttpPost("confirm-email")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     public async Task<IActionResult> ConfirmEmail(ConfirmEmailViewModel model, CancellationToken cancellationToken)
     {
         var result = await emails.ConfirmEmailAsync(model.Token, cancellationToken);
@@ -121,6 +128,7 @@ public sealed class AccountController(
     public IActionResult ForgotPassword() => View(new ForgotPasswordViewModel());
 
     [HttpPost("forgot-password")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     [RequireEmail]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model, CancellationToken cancellationToken)
     {
@@ -141,6 +149,7 @@ public sealed class AccountController(
     public IActionResult ResetPassword(string? token) => View(new ResetPasswordViewModel { Token = token });
 
     [HttpPost("reset-password")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
     [RequireEmail]
     public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model, CancellationToken cancellationToken)
     {

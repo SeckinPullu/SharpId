@@ -69,6 +69,13 @@ public sealed class UsersController(UserManagementService users, AccountEmailSer
     public async Task<IActionResult> SendPasswordReset(Guid id, CancellationToken cancellationToken) =>
         NoContentOrFailure(await emails.SendPasswordResetAsync(id, cancellationToken));
 
+    /// <summary>Lifts a lockout, so the user has every sign-in attempt again.</summary>
+    [HttpPost("{id:guid}/unlock")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Unlock(Guid id, CancellationToken cancellationToken) =>
+        NoContentOrFailure(await users.UnlockAsync(id, cancellationToken));
+
     [HttpPost("{id:guid}/activate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

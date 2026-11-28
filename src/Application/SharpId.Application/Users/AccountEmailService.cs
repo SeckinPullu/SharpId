@@ -257,6 +257,7 @@ public sealed class AccountEmailService(
     }
 
     // A concurrent request that used the same token first wins; this one fails like a used link.
+    // A concurrent failed sign-in changes the user's version too, and then the link keeps working, since this save consumed nothing.
     private async Task<bool> TrySaveConsumedAsync(CancellationToken cancellationToken)
     {
         try

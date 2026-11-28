@@ -16,6 +16,9 @@ public interface IUserRepository : IRepository<User>
     /// <summary>Finds a user with their roles loaded, tracked so role changes can be saved.</summary>
     Task<User?> FindWithRolesAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads a tracked user again from the database, returning false when the user no longer exists.</summary>
+    Task<bool> ReloadAsync(User user, CancellationToken cancellationToken = default);
+
     /// <summary>A page of users in Id order that match the filter.</summary>
     Task<Page<User>> ListAsync(UserFilter filter, PageRequest page, CancellationToken cancellationToken = default);
 }

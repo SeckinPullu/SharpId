@@ -391,6 +391,94 @@ public sealed class OptionsValidationTests
             new EmailOptions { PasswordResetTokenLifetime = TimeSpan.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture) },
             nameof(EmailOptions.PasswordResetTokenLifetime));
 
+    [Fact]
+    public void Lockout_options_default_to_five_attempts_a_fifteen_minute_lockout_and_a_one_hour_window()
+    {
+        var options = new LockoutOptions();
+
+        Assert.Equal(5, options.MaxFailedAttempts);
+        Assert.Equal(TimeSpan.FromMinutes(15), options.Duration);
+        Assert.Equal(TimeSpan.FromHours(1), options.FailureWindow);
+        Assert.Empty(Validate(options));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(20)]
+    public void Lockout_options_accept_attempts_within_range(int attempts) =>
+        Assert.Empty(Validate(new LockoutOptions { MaxFailedAttempts = attempts }));
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(21)]
+    public void Lockout_options_reject_attempts_out_of_range(int attempts) =>
+        AssertInvalid(new LockoutOptions { MaxFailedAttempts = attempts }, nameof(LockoutOptions.MaxFailedAttempts));
+
+    [Theory]
+    [InlineData("00:00:59")]
+    [InlineData("1.00:00:01")]
+    public void Lockout_options_reject_a_duration_out_of_range(string duration) =>
+        AssertInvalid(new LockoutOptions { Duration = Time(duration) }, nameof(LockoutOptions.Duration));
+
+    [Theory]
+    [InlineData("00:00:59")]
+    [InlineData("1.00:00:01")]
+    public void Lockout_options_reject_a_failure_window_out_of_range(string window) =>
+        AssertInvalid(new LockoutOptions { FailureWindow = Time(window) }, nameof(LockoutOptions.FailureWindow));
+
+    [Theory]
+    [InlineData("00:01:00")]
+    [InlineData("1.00:00:00")]
+    public void Lockout_options_accept_times_at_the_bounds(string value) =>
+        Assert.Empty(Validate(new LockoutOptions { Duration = Time(value), FailureWindow = Time(value) }));
+
+    [Fact]
+    public void Rate_limiting_options_default_to_on_with_20_account_and_120_token_requests_a_minute()
+    {
+        var options = new RateLimitingOptions();
+
+        Assert.True(options.Enabled);
+        Assert.Equal(20, options.Account.PermitLimit);
+        Assert.Equal(TimeSpan.FromMinutes(1), options.Account.Window);
+        Assert.Equal(120, options.Token.PermitLimit);
+        Assert.Equal(TimeSpan.FromMinutes(1), options.Token.Window);
+        Assert.Empty(Validate(options));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10_001)]
+    public void Rate_limiting_options_reject_a_permit_limit_out_of_range(int limit)
+    {
+        AssertInvalid(new RateLimitingOptions { Account = { PermitLimit = limit } }, nameof(RateLimitingOptions.Account));
+        AssertInvalid(new RateLimitingOptions { Token = { PermitLimit = limit } }, nameof(RateLimitingOptions.Token));
+    }
+
+    [Theory]
+    [InlineData("00:00:00.999")]
+    [InlineData("01:00:01")]
+    public void Rate_limiting_options_reject_a_window_out_of_range(string window)
+    {
+        AssertInvalid(new RateLimitingOptions { Account = { Window = Time(window) } }, nameof(RateLimitingOptions.Account));
+        AssertInvalid(new RateLimitingOptions { Token = { Window = Time(window) } }, nameof(RateLimitingOptions.Token));
+    }
+
+    [Fact]
+    public void Rate_limiting_options_accept_values_at_the_bounds() =>
+        Assert.Empty(Validate(new RateLimitingOptions
+        {
+            Account = { PermitLimit = 1, Window = TimeSpan.FromSeconds(1) },
+            Token = { PermitLimit = 10_000, Window = TimeSpan.FromHours(1) },
+        }));
+
+    [Fact]
+    public void Rate_limiting_options_name_the_policy_in_the_error() =>
+        Assert.Contains(
+            Validate(new RateLimitingOptions { Token = { PermitLimit = 0 } }),
+            result => result.ErrorMessage!.StartsWith("Token: ", StringComparison.Ordinal));
+
+    private static TimeSpan Time(string value) => TimeSpan.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+
     private static EmailOptions Smtp() => new()
     {
         Provider = EmailProvider.Smtp,

@@ -21,12 +21,14 @@ public static class PersistenceRegistration
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<BlindIndexInterceptor>();
         services.AddSingleton<TimestampInterceptor>();
+        services.AddSingleton<UserVersionInterceptor>();
         services.AddDbContext<SharpIdDbContext>((provider, builder) =>
             UseConfiguredProvider(builder, provider.GetRequiredService<IOptions<DatabaseOptions>>().Value)
                 .UseFieldEncryption()
                 .AddInterceptors(
                     provider.GetRequiredService<BlindIndexInterceptor>(),
-                    provider.GetRequiredService<TimestampInterceptor>()));
+                    provider.GetRequiredService<TimestampInterceptor>(),
+                    provider.GetRequiredService<UserVersionInterceptor>()));
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));

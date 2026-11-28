@@ -27,6 +27,9 @@ internal sealed class SharpIdFactory(
             {
                 ["Server:Issuer"] = "https://auth.example.com",
                 ["Encryption:MasterSecret"] = TestSecrets.MasterSecret,
+
+                // In-memory requests all share one address, so tests would trip the limits; rate limit tests turn them on.
+                ["RateLimiting:Enabled"] = "false",
             })
             .AddInMemoryCollection(settings));
 

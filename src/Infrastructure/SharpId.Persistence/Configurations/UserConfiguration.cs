@@ -25,6 +25,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // Compared on every authorize request; never cached, and not personal data.
         builder.Property(user => user.SecurityStamp).IsRequired().HasMaxLength(User.SecurityStampMaxLength);
 
+        // A Guid as on job leases, which behaves the same on both providers; see ADR-0008.
+        builder.Property(user => user.Version).IsConcurrencyToken();
+
         // Deleting either side deletes the assignment, so a deleted role leaves every user at once.
         builder.HasMany(user => user.Roles).WithMany().UsingEntity(
             "UserRoles",

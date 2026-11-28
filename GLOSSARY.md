@@ -40,6 +40,10 @@ _Avoid_: Code, OTP, magic link
 Proof that a user controls their email address, given by using the link of a confirmation email or of a password reset.
 _Avoid_: Email verification, activation
 
+**Lockout**:
+A time during which a user cannot sign in, started by too many wrong passwords and stored on the user; sign-in answers as for a wrong password.
+_Avoid_: Ban, block, suspension
+
 **Personal data**:
 User values encrypted at rest, such as email and phone.
 _Avoid_: PII, sensitive fields

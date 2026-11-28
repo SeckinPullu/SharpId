@@ -18,6 +18,9 @@ public sealed record UserDto
 
     public bool HasPassword { get; init; }
 
+    /// <summary>The end of a lockout in force when the user was read, or null.</summary>
+    public DateTimeOffset? LockedUntil { get; init; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset UpdatedAt { get; init; }

@@ -22,6 +22,7 @@ public sealed class UserManagementService(
     IValidator<UpdateUserRequest> updateValidator,
     IValidator<SetPasswordRequest> passwordValidator,
     TypeAdapterConfig mapping,
+    TimeProvider timeProvider,
     ILogger<UserManagementService> logger)
 {
     /// <summary>Users in Id order that match the filter; a role name no role can have matches nobody.</summary>
@@ -127,6 +128,10 @@ public sealed class UserManagementService(
     public Task<Result> ActivateAsync(Guid id, CancellationToken cancellationToken = default) =>
         ChangeAsync(id, user => user.Activate(), cancellationToken);
 
+    /// <summary>Lifts a lockout and forgets counted failures, so the user has every attempt again.</summary>
+    public Task<Result> UnlockAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ChangeAsync(id, user => user.Unlock(), cancellationToken);
+
     /// <summary>Stops the user from signing in; their next code or refresh exchange fails.</summary>
     public Task<Result> DeactivateAsync(Guid id, CancellationToken cancellationToken = default) =>
         ChangeAsync(id, user => user.Deactivate(), cancellationToken);
@@ -224,5 +229,6 @@ public sealed class UserManagementService(
             ? Result.Success(ToDto(user))
             : Result.Failure<UserDto>(UserErrors.EmailTaken);
 
-    private UserDto ToDto(User user) => user.Adapt<UserDto>(mapping);
+    // The lockout state depends on the time of the read, which a mapping cannot know.
+    private UserDto ToDto(User user) => user.Adapt<UserDto>(mapping) with { LockedUntil = user.LockedUntil(timeProvider.GetUtcNow()) };
 }
