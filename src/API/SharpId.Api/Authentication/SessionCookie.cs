@@ -6,7 +6,7 @@ using SharpId.Application.Authorization;
 
 namespace SharpId.Api.Authentication;
 
-/// <summary>Writes and reads the session cookie, which holds <c>sub</c>, the security stamp and the time of sign-in only.</summary>
+/// <summary>Writes and reads the session cookie, which holds <c>sub</c>, the security stamp, <c>amr</c> and the time of sign-in only.</summary>
 internal static class SessionCookie
 {
     public const string Scheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -14,21 +14,34 @@ internal static class SessionCookie
 
     private const string SubjectClaim = UserClaims.Subject;
     private const string SecurityStampClaim = "sharpid.security_stamp";
+    private const string AmrClaim = "sharpid.amr";
+    private const char AmrSeparator = ' ';
 
     // Kept outside the claims because sliding expiration renews IssuedUtc on every refresh.
     private const string AuthenticatedAtItem = "sharpid.authenticated_at";
 
-    public static Task SignInAsync(HttpContext context, Guid userId, string securityStamp, DateTimeOffset now)
+    /// <summary>Starts a session; <paramref name="authenticatedAt"/> is null only when a session that never had a time is carried over.</summary>
+    public static Task SignInAsync(
+        HttpContext context, Guid userId, string securityStamp, DateTimeOffset? authenticatedAt, IReadOnlyList<string> amr)
     {
         ArgumentException.ThrowIfNullOrEmpty(securityStamp);
+        ArgumentNullException.ThrowIfNull(amr);
 
         var identity = new ClaimsIdentity(
-            [new Claim(SubjectClaim, SubjectIdentifier.For(userId)), new Claim(SecurityStampClaim, securityStamp)],
+            [
+                new Claim(SubjectClaim, SubjectIdentifier.For(userId)),
+                new Claim(SecurityStampClaim, securityStamp),
+                new Claim(AmrClaim, string.Join(AmrSeparator, amr)),
+            ],
             Scheme,
             SubjectClaim,
             ClaimsIdentity.DefaultRoleClaimType);
         var properties = new AuthenticationProperties { IsPersistent = false };
-        properties.Items[AuthenticatedAtItem] = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+
+        if (authenticatedAt is { } time)
+        {
+            properties.Items[AuthenticatedAtItem] = time.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        }
 
         return context.SignInAsync(Scheme, new ClaimsPrincipal(identity), properties);
     }
@@ -76,6 +89,11 @@ internal static class SessionCookie
                 ? DateTimeOffset.FromUnixTimeSeconds(seconds)
                 : (DateTimeOffset?)null;
 
-        return new UserSession(userId, authenticatedAt, securityStamp);
+        // A session from before sessions carried amr was started with a password.
+        var amr = result.Principal.FindFirstValue(AmrClaim) is { Length: > 0 } methods
+            ? methods.Split(AmrSeparator, StringSplitOptions.RemoveEmptyEntries)
+            : AuthenticationMethods.Password;
+
+        return new UserSession(userId, authenticatedAt, securityStamp) { Amr = amr };
     }
 }

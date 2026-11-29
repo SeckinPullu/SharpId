@@ -114,3 +114,19 @@ button.secondary {
 .notice {
   color: var(--success);
 }
+
+.qr svg {
+  display: block;
+  width: 12rem;
+  height: 12rem;
+  max-width: 100%;
+}
+
+.secret {
+  overflow-wrap: anywhere;
+}
+
+.codes {
+  padding-left: 1.25rem;
+  font-family: ui-monospace, monospace;
+}

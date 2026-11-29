@@ -1,0 +1,44 @@
+@model SecurityViewModel
+@{
+    ViewData["Title"] = "Security";
+}
+<h1>Security</h1>
+@if (Model.Notice is not null)
+{
+    <p class="notice" role="status">@Model.Notice</p>
+}
+<div asp-validation-summary="All" class="errors"></div>
+@if (Model.Enabled)
+{
+    <h2>Two-factor authentication is on</h2>
+    <p>You have @Model.RecoveryCodesLeft recovery @(Model.RecoveryCodesLeft == 1 ? "code" : "codes") left.</p>
+    @if (Model.RecoveryCodesLow)
+    {
+        <p class="errors" role="alert">You are running out of recovery codes. Generate new ones.</p>
+    }
+    <h2>New recovery codes</h2>
+    <p>This replaces all your recovery codes. Enter your password and a code from your authenticator app or a recovery code.</p>
+    <form method="post" asp-action="RecoveryCodes">
+        <label for="regenerate-password">Password</label>
+        <input id="regenerate-password" name="Password" type="password" autocomplete="current-password" required />
+        <label for="regenerate-code">Code</label>
+        <input id="regenerate-code" name="Code" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required />
+        <button type="submit">Generate new recovery codes</button>
+    </form>
+    <h2>Turn off</h2>
+    <p>Enter your password and a code from your authenticator app or a recovery code.</p>
+    <form method="post" asp-action="Disable">
+        <label for="disable-password">Password</label>
+        <input id="disable-password" name="Password" type="password" autocomplete="current-password" required />
+        <label for="disable-code">Code</label>
+        <input id="disable-code" name="Code" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required />
+        <button type="submit" class="secondary">Turn off two-factor authentication</button>
+    </form>
+}
+else
+{
+    <h2>Two-factor authentication is off</h2>
+    <p>Ask for a code from an authenticator app each time you sign in.</p>
+    <p><a asp-action="Enable">Turn on two-factor authentication</a></p>
+}
+<p><a asp-controller="Home" asp-action="Index">Back</a></p>

@@ -22,6 +22,10 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.PhoneNumber).IsEncrypted("User.PhoneNumber");
         builder.Property(user => user.PasswordHash);
 
+        // The base32 secret is personal data like the other encrypted values; the context never changes.
+        builder.Property(user => user.TotpSecret).IsEncrypted("User.TotpSecret");
+        builder.Property(user => user.LastTotpStep);
+
         // Compared on every authorize request; never cached, and not personal data.
         builder.Property(user => user.SecurityStamp).IsRequired().HasMaxLength(User.SecurityStampMaxLength);
 
@@ -39,5 +43,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // Loaded with every user, so the Domain methods that drop tokens always see them.
         builder.HasMany(user => user.Tokens).WithOne().HasForeignKey(UserTokenConfiguration.UserIdColumn).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(user => user.Tokens).HasField("_tokens").AutoInclude();
+
+        // Removed with the user, and loaded by FindWithRecoveryCodesAsync only: authorize and token requests never need them.
+        builder.HasMany(user => user.RecoveryCodes).WithOne().HasForeignKey(UserRecoveryCodeConfiguration.UserIdColumn).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(user => user.RecoveryCodes).HasField("_recoveryCodes");
     }
 }

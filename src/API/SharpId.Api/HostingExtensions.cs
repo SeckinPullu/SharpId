@@ -62,6 +62,7 @@ internal static class HostingExtensions
         builder.Services.AddFieldEncryption();
         builder.Services.AddPasswordHashing();
         builder.Services.AddUserTokens();
+        builder.Services.AddMfa();
         builder.Services.AddEmail();
         builder.Services.AddPersistence();
         builder.Services.AddCache();
@@ -78,6 +79,8 @@ internal static class HostingExtensions
         builder.Services.AddSharpIdRateLimiting();
         builder.Services.AddSessionCookie();
         builder.Services.AddSingleton<ConfirmationTickets>();
+        builder.Services.AddSingleton<MfaEnrollmentTickets>();
+        builder.Services.AddSingleton<MfaChallengeCookie>();
         builder.Services.AddAntiforgery();
         builder.Services.AddOptions<AntiforgeryOptions>()
             .Configure<IOptions<ServerOptions>>((options, server) => ApplyCookiePolicy(options.Cookie, AntiforgeryCookie, server.Value));

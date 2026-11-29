@@ -76,6 +76,13 @@ public sealed class UsersController(UserManagementService users, AccountEmailSer
     public async Task<IActionResult> Unlock(Guid id, CancellationToken cancellationToken) =>
         NoContentOrFailure(await users.UnlockAsync(id, cancellationToken));
 
+    /// <summary>Removes the user's authenticator and recovery codes, which ends their other sessions when MFA was on; it answers 204 either way.</summary>
+    [HttpDelete("{id:guid}/mfa")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResetMfa(Guid id, CancellationToken cancellationToken) =>
+        NoContentOrFailure(await users.ResetMfaAsync(id, cancellationToken));
+
     [HttpPost("{id:guid}/activate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

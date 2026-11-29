@@ -30,6 +30,7 @@ internal static class SharpIdRules
     private const string EmailNamespace = "SharpId.Infrastructure.Email";
     private const string MailKit = "MailKit";
     private const string MimeKit = "MimeKit";
+    private const string QrCoder = "QRCoder";
     private const string ApplicationNamespace = "SharpId.Application";
     private const string ApplicationAbstractions = "SharpId.Application.Abstractions";
 
@@ -93,6 +94,10 @@ internal static class SharpIdRules
     /// <summary>Everything else sends email through IEmailSender, so the queue and its logging rules stay in one place.</summary>
     public static IReadOnlyList<string> MailKitUsers(Assembly layer) =>
         ArchitectureRule.FindDependentsOutsideNamespaces(layer, [EmailNamespace], MailKit, MimeKit);
+
+    /// <summary>Everything else renders QR codes through IQrCodeRenderer, so the library stays swappable behind it.</summary>
+    public static IReadOnlyList<string> QrCoderUsers(Assembly layer) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(layer, [Infrastructure], QrCoder);
 
     /// <summary>Outer layers implement only the abstractions Application declares for them, such as IEmailSender.</summary>
     public static IReadOnlyList<string> ImplementationsOfApplicationTypesOutsideAbstractions(Assembly layer) =>

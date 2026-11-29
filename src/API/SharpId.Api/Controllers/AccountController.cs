@@ -4,6 +4,7 @@ using SharpId.Api.Authentication;
 using SharpId.Api.Filters;
 using SharpId.Api.Hosting;
 using SharpId.Api.Models;
+using SharpId.Application.Authorization;
 using SharpId.Application.Users;
 using SharpId.Application.Common;
 
@@ -13,13 +14,15 @@ namespace SharpId.Api.Controllers;
 public sealed class AccountController(
     UserService users,
     AccountEmailService emails,
+    MfaService mfa,
     ConfirmationTickets tickets,
+    MfaChallengeCookie challenges,
     TimeProvider timeProvider,
     ILogger<AccountController> logger) : Controller
 {
     [HttpGet("login")]
-    public IActionResult Login(string? returnUrl, bool passwordReset = false) =>
-        View(WithLinks(new LoginViewModel { ReturnUrl = returnUrl, PasswordReset = passwordReset }));
+    public IActionResult Login(string? returnUrl, bool passwordReset = false, bool signInAgain = false) =>
+        View(WithLinks(new LoginViewModel { ReturnUrl = returnUrl, PasswordReset = passwordReset, SignInAgain = signInAgain }));
 
     [HttpPost("login")]
     [EnableRateLimiting(RateLimiting.AccountPolicy)]
@@ -39,9 +42,58 @@ public sealed class AccountController(
             return View("ConfirmEmailRequired", new ResendConfirmationViewModel { Ticket = tickets.Issue(result.Value.Id) });
         }
 
+        if (result.Value.MustChallengeMfa)
+        {
+            challenges.Issue(HttpContext, result.Value.Id, result.Value.SecurityStamp, SafeReturnUrl(model.ReturnUrl));
+
+            return RedirectToAction(nameof(LoginMfa));
+        }
+
         await SignInAsync(result.Value);
 
         return LocalRedirect(SafeReturnUrl(model.ReturnUrl));
+    }
+
+    [HttpGet("login/mfa")]
+    public IActionResult LoginMfa() =>
+        challenges.Read(HttpContext) is not { } challenge ? SignInAgain(null) : View(new MfaChallengeViewModel { ReturnUrl = challenge.ReturnUrl });
+
+    [HttpPost("login/mfa")]
+    [EnableRateLimiting(RateLimiting.AccountPolicy)]
+    public async Task<IActionResult> LoginMfa(MfaChallengeViewModel model, CancellationToken cancellationToken)
+    {
+        if (challenges.Read(HttpContext) is not { } challenge)
+        {
+            return SignInAgain(null);
+        }
+
+        var result = await mfa.VerifyChallengeAsync(challenge.UserId, challenge.SecurityStamp, model.Code, cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            challenges.Drop(HttpContext);
+            await SessionCookie.SignInAsync(
+                HttpContext, result.Value.UserId, result.Value.SecurityStamp, timeProvider.GetUtcNow(), result.Value.Methods);
+
+            return LocalRedirect(SafeReturnUrl(challenge.ReturnUrl));
+        }
+
+        if (result.Errors.Contains(MfaErrors.SignInAgain))
+        {
+            return SignInAgain(challenge.ReturnUrl);
+        }
+
+        AddErrors(result.Errors);
+
+        // A locked account ends the challenge, so trying again means signing in again once the lockout is over.
+        if (result.Errors.Contains(MfaErrors.TooManyAttempts))
+        {
+            challenges.Drop(HttpContext);
+
+            return View(new MfaChallengeViewModel { Locked = true, ReturnUrl = challenge.ReturnUrl });
+        }
+
+        return View(new MfaChallengeViewModel { ReturnUrl = challenge.ReturnUrl });
     }
 
     [HttpGet("register")]
@@ -184,7 +236,15 @@ public sealed class AccountController(
     }
 
     private Task SignInAsync(AuthenticatedUser user) =>
-        SessionCookie.SignInAsync(HttpContext, user.Id, user.SecurityStamp, timeProvider.GetUtcNow());
+        SessionCookie.SignInAsync(HttpContext, user.Id, user.SecurityStamp, timeProvider.GetUtcNow(), AuthenticationMethods.Password);
+
+    // The challenge cookie knew where the user was going, and the login page checks that it is local again.
+    private RedirectToActionResult SignInAgain(string? returnUrl)
+    {
+        challenges.Drop(HttpContext);
+
+        return RedirectToAction(nameof(Login), new { signInAgain = true, returnUrl = returnUrl is "/" ? null : returnUrl });
+    }
 
     private string SafeReturnUrl(string? returnUrl) => Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
 

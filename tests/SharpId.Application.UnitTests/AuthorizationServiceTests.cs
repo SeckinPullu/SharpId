@@ -189,6 +189,19 @@ public sealed class AuthorizationServiceTests
     }
 
     [Fact]
+    public async Task The_grant_carries_how_the_session_was_authenticated()
+    {
+        RememberConsent();
+
+        var password = Assert.IsType<AuthorizationApproved>(await AuthorizeAsync(Request())).Grant;
+        var session = Request().Session! with { Amr = AuthenticationMethods.PasswordAndRecoveryCode };
+        var recovery = Assert.IsType<AuthorizationApproved>(await AuthorizeAsync(Request() with { Session = session })).Grant;
+
+        Assert.Equal(["pwd"], password.Amr);
+        Assert.Equal(["pwd", "mfa"], recovery.Amr);
+    }
+
+    [Fact]
     public async Task An_explicit_client_without_consent_shows_the_scopes_to_approve()
     {
         var decision = await AuthorizeAsync(Request());

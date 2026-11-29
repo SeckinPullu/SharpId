@@ -131,6 +131,14 @@ public sealed class LayeringTests
         Assert.Contains("SharpId.Infrastructure.Email.SmtpEmailSender", ArchitectureRule.FindDependents(InfrastructureAssembly, "MailKit"));
 
     [Fact]
+    public void Only_infrastructure_uses_qrcoder() =>
+        Assert.Empty(AllAssemblies.SelectMany(SharpIdRules.QrCoderUsers));
+
+    [Fact]
+    public void Infrastructure_uses_qrcoder() =>
+        Assert.Contains("SharpId.Infrastructure.Security.QrCodeRenderer", ArchitectureRule.FindDependents(InfrastructureAssembly, "QRCoder"));
+
+    [Fact]
     public void Outer_layers_implement_only_application_abstractions() =>
         Assert.Empty(new[] { PersistenceAssembly, InfrastructureAssembly, ApiAssembly }
             .SelectMany(SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions));
@@ -143,6 +151,14 @@ public sealed class LayeringTests
         Assert.Contains(
             InfrastructureAssembly.GetType(type)!.GetInterfaces(),
             contract => contract.Namespace!.StartsWith("SharpId.Application.Abstractions.", StringComparison.Ordinal));
+
+    [Theory]
+    [InlineData("SharpId.Infrastructure.Security.TotpService")]
+    [InlineData("SharpId.Infrastructure.Security.QrCodeRenderer")]
+    public void Infrastructure_implements_the_mfa_abstractions(string type) =>
+        Assert.Contains(
+            InfrastructureAssembly.GetType(type)!.GetInterfaces(),
+            contract => contract.Namespace == "SharpId.Application.Abstractions.Security");
 
     [Fact]
     public void DbContext_types_live_in_the_context_namespace() =>

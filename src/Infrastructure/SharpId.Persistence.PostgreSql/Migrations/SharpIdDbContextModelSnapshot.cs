@@ -415,6 +415,9 @@ namespace SharpId.Persistence.PostgreSql.Migrations
                         .HasColumnType("text")
                         .HasAnnotation("SharpId:EncryptionContext", "User.LastName");
 
+                    b.Property<long?>("LastTotpStep")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("LockoutEnd")
                         .HasColumnType("timestamp with time zone");
 
@@ -430,6 +433,10 @@ namespace SharpId.Persistence.PostgreSql.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("TotpSecret")
+                        .HasColumnType("text")
+                        .HasAnnotation("SharpId:EncryptionContext", "User.TotpSecret");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -443,6 +450,22 @@ namespace SharpId.Persistence.PostgreSql.Migrations
                         .IsUnique();
 
                     b.ToTable("Users", (string)null);
+                });
+
+            modelBuilder.Entity("SharpId.Domain.Entities.UserRecoveryCode", b =>
+                {
+                    b.Property<string>("CodeHash")
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("CodeHash");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("UserRecoveryCodes", (string)null);
                 });
 
             modelBuilder.Entity("SharpId.Domain.Entities.UserToken", b =>
@@ -515,6 +538,15 @@ namespace SharpId.Persistence.PostgreSql.Migrations
                     b.Navigation("Authorization");
                 });
 
+            modelBuilder.Entity("SharpId.Domain.Entities.UserRecoveryCode", b =>
+                {
+                    b.HasOne("SharpId.Domain.Entities.User", null)
+                        .WithMany("RecoveryCodes")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SharpId.Domain.Entities.UserToken", b =>
                 {
                     b.HasOne("SharpId.Domain.Entities.User", null)
@@ -553,6 +585,8 @@ namespace SharpId.Persistence.PostgreSql.Migrations
 
             modelBuilder.Entity("SharpId.Domain.Entities.User", b =>
                 {
+                    b.Navigation("RecoveryCodes");
+
                     b.Navigation("Tokens");
                 });
 #pragma warning restore 612, 618

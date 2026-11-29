@@ -25,7 +25,11 @@ public sealed record AuthorizationGrant(
     IReadOnlyCollection<string> Scopes,
     string? ConsentId,
     DateTimeOffset? AuthenticatedAt,
-    UserTokenClaims Claims);
+    UserTokenClaims Claims)
+{
+    /// <summary>The <c>amr</c> of the id_token.</summary>
+    public IReadOnlyList<string> Amr { get; init; } = AuthenticationMethods.Password;
+}
 
 /// <summary>What the tokens say about the user: identity claims for the id_token, and roles for the access token.</summary>
 public sealed record UserTokenClaims(IReadOnlyList<UserClaim> IdentityClaims, IReadOnlyList<string> Roles);

@@ -29,6 +29,7 @@ public static class ApplicationRegistration
         services.AddSingleton<IValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
         services.AddScoped<UserService>();
         services.AddScoped<AccountEmailService>();
+        services.AddScoped<MfaService>();
         services.AddScoped<AuthorizationService>();
         services.AddScoped<TokenService>();
         services.AddScoped<ClientService>();

@@ -155,6 +155,29 @@ Every email the server sends lands in Mailpit at `http://localhost:8025`. Mailpi
    The login page still opens, since GET pages are not limited, but submitting a form shows "Too many attempts. Try again in a minute." until the window has passed. `docker compose -f docker-compose.dev.yml logs sharpid | grep "Rate limit"` shows the policy and the path, without the IP.
 5. `/connect/token` allows 120 requests a minute, so the same loop with `seq 121` and `curl -X POST http://localhost:8080/connect/token` answers `invalid_request` until it ends in 429 with an empty body.
 
+### Multi-factor authentication
+
+Needs an authenticator app, or any TOTP tool that takes the secret in base32.
+
+1. Sign in with `login`, open `http://localhost:8080/account/security` and choose **Turn on two-factor authentication**. The page shows a QR code and the secret in groups of 4. Scan it, or enter the secret by hand; nothing is stored yet:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml exec postgres psql -U sharpid -d sharpid -c 'SELECT "TotpSecret" IS NOT NULL AS mfa FROM "Users"'
+   ```
+
+2. Enter the 6-digit code. The page shows 10 recovery codes, once; copy them. Reloading `/account/security` shows only **You have 10 recovery codes left.** and the database holds the secret encrypted and the codes as hashes (`SELECT "CodeHash" FROM "UserRecoveryCodes"`).
+3. `admin GET "/api/v1/users?email=you@example.com"` shows `"mfaEnabled": true`. A session you opened in another browser before step 2 is signed out at its next `login`.
+4. Run `login --prompt login`: after the password the page asks for a code. Enter an authenticator code and the browser continues. The `id_token` has `"amr": ["pwd", "otp", "mfa"]`; the access token and `userinfo` have no `amr`, and `refresh` keeps it in the new `id_token`.
+5. Sign out with `logout` and sign in again, using a recovery code this time (dashes, spaces and capitals do not matter). The `id_token` has `"amr": ["pwd", "mfa"]`. Using the same code a second time says "Invalid code."; the log has `Recovery code used by user ... 9 left`:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml logs sharpid | grep "MFA\|Recovery codes\|Recovery code used"
+   ```
+
+6. Enter a wrong code five times on the challenge page: the fifth attempt locks the user, and the next page says "Too many attempts. Try again later." The login page answers "Invalid email or password." until `admin POST /api/v1/users/<id>/unlock`.
+7. On `/account/security` generate new recovery codes with the password and a code: the old codes stop working. Turning MFA off asks for the password and a code too; afterwards the other sessions are signed out and `login` asks for the password only.
+8. Turn MFA on again and run `admin DELETE /api/v1/users/<id>/mfa`: it answers 204, `mfaEnabled` reads `false`, and the user signs in with the password alone. Running it again answers 204 and ends no session.
+
 ### Cache
 
 The server caches the clients it reads on authorize requests in Redis.

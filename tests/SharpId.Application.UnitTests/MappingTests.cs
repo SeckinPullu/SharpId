@@ -49,6 +49,22 @@ public sealed class MappingTests
                 or nameof(User.LockoutEnd) or nameof(User.Version));
 
     [Fact]
+    public void The_dto_says_whether_mfa_is_on_and_keeps_the_secret_and_codes_to_itself()
+    {
+        var user = User.Register("ada@example.com", "hash");
+        var config = ApplicationRegistration.CreateMappingConfig();
+
+        Assert.False(user.Adapt<UserDto>(config).MfaEnabled);
+
+        user.EnableMfa("JBSWY3DPEHPK3PXP", [new string('a', UserRecoveryCode.CodeHashLength)], acceptedStep: 1);
+
+        Assert.True(user.Adapt<UserDto>(config).MfaEnabled);
+        Assert.DoesNotContain(
+            typeof(UserDto).GetProperties(),
+            property => property.Name is nameof(User.TotpSecret) or nameof(User.LastTotpStep) or nameof(User.RecoveryCodes));
+    }
+
+    [Fact]
     public void Role_maps_to_its_dto() =>
         Assert.Equal("admin", Role.Create("admin", "Admins").Adapt<RoleDto>(ApplicationRegistration.CreateMappingConfig()).Name);
 }

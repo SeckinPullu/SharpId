@@ -100,7 +100,10 @@ public sealed class AuthorizationService(
             request.Scopes,
             consentId,
             request.Session!.AuthenticatedAt,
-            UserClaims.ForTokens(user, request.Scopes)));
+            UserClaims.ForTokens(user, request.Scopes))
+        {
+            Amr = request.Session.Amr,
+        });
     }
 
     private AuthorizationRejected UnsupportedClient(string clientId)

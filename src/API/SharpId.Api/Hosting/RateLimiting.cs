@@ -12,7 +12,7 @@ namespace SharpId.Api.Hosting;
 /// <summary>Limits the account forms and the token endpoint per client IP with sliding windows.</summary>
 internal static class RateLimiting
 {
-    /// <summary>The POSTs of the account forms and the email validation helper.</summary>
+    /// <summary>The POSTs of the account forms, the MFA challenge and the security page, and the email validation helper.</summary>
     public const string AccountPolicy = "Account";
 
     public const string TokenPolicy = "Token";

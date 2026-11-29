@@ -31,6 +31,10 @@ internal sealed class UserRepository(SharpIdDbContext dbContext, IBlindIndexer i
     public async Task<User?> FindWithRolesAsync(Guid id, CancellationToken cancellationToken = default) =>
         await DbContext.Set<User>().Include(user => user.Roles).AsSingleQuery().SingleOrDefaultAsync(user => user.Id == id, cancellationToken);
 
+    // The tokens load with every user, so this joins two collections, both short.
+    public async Task<User?> FindWithRecoveryCodesAsync(Guid id, CancellationToken cancellationToken = default) =>
+        await DbContext.Set<User>().Include(user => user.RecoveryCodes).AsSingleQuery().SingleOrDefaultAsync(user => user.Id == id, cancellationToken);
+
     public async Task<bool> ReloadAsync(User user, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);

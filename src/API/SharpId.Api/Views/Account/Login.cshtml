@@ -7,6 +7,10 @@
 {
     <p class="notice" role="status">Your password has been changed. Sign in with your new password.</p>
 }
+@if (Model.SignInAgain)
+{
+    <p class="errors" role="alert">Sign in again.</p>
+}
 <form method="post" asp-action="Login">
     <div asp-validation-summary="All" class="errors"></div>
     <input type="hidden" asp-for="ReturnUrl" />

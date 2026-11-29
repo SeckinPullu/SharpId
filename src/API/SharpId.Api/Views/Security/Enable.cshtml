@@ -1,0 +1,17 @@
+@model EnableMfaViewModel
+@{
+    ViewData["Title"] = "Turn on two-factor authentication";
+}
+<h1>Turn on two-factor authentication</h1>
+<p>Scan this QR code with an authenticator app, or enter the secret by hand.</p>
+<div class="qr" role="img" aria-label="QR code for your authenticator app">@Html.Raw(Model.QrSvg)</div>
+<p class="hint">Secret</p>
+<p><code class="secret">@Model.DisplaySecret</code></p>
+<form method="post" asp-action="Enable">
+    <div asp-validation-summary="All" class="errors"></div>
+    <input type="hidden" asp-for="Ticket" />
+    <label asp-for="Code">Code from the app</label>
+    <input asp-for="Code" type="text" inputmode="numeric" autocomplete="one-time-code" required autofocus />
+    <button type="submit">Turn on</button>
+</form>
+<p><a asp-action="Index">Cancel</a></p>
