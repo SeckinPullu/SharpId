@@ -26,6 +26,8 @@ internal sealed class UnitOfWork(SharpIdDbContext dbContext) : IUnitOfWork
         }
     }
 
+    public void DiscardChanges() => dbContext.ChangeTracker.Clear();
+
     private static bool IsUniqueViolation(Exception? exception) => exception
         is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
         or SqlException { Number: SqlServerDuplicateKey or SqlServerUniqueConstraint };

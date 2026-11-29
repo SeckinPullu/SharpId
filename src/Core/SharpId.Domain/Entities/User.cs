@@ -9,6 +9,7 @@ public sealed class User : ITimestamped
 
     private readonly List<Role> _roles = [];
     private readonly List<UserToken> _tokens = [];
+    private readonly List<UserRecoveryCode> _recoveryCodes = [];
 
     private User()
     {
@@ -41,7 +42,7 @@ public sealed class User : ITimestamped
 
     public bool IsActive { get; private set; }
 
-    /// <summary>Sessions carry it and end once it changes, which only setting a password does.</summary>
+    /// <summary>Sessions carry it and end once it changes, which setting a password and turning MFA on or off do.</summary>
     public string SecurityStamp { get; private set; } = string.Empty;
 
     /// <summary>Wrong passwords counted since <see cref="LastFailedAt"/> fell outside the failure window or a lockout ended.</summary>
@@ -51,6 +52,12 @@ public sealed class User : ITimestamped
 
     /// <summary>Sign-in is refused until then, and a past value means the lockout has ended.</summary>
     public DateTimeOffset? LockoutEnd { get; private set; }
+
+    /// <summary>The authenticator's base32 secret, or null while MFA is off.</summary>
+    public string? TotpSecret { get; private set; }
+
+    /// <summary>The time step of the last accepted authenticator code; a code for that step or an earlier one is a replay.</summary>
+    public long? LastTotpStep { get; private set; }
 
     /// <summary>Changes on every save that updates the user, so a write based on an outdated read fails.</summary>
     public Guid Version { get; private set; }
@@ -68,6 +75,11 @@ public sealed class User : ITimestamped
     public IEnumerable<Role> RolesByName() => _roles.OrderBy(role => role.Name, StringComparer.Ordinal);
 
     public bool HasPassword => PasswordHash is not null;
+
+    public bool MfaEnabled => TotpSecret is not null;
+
+    /// <summary>The unused recovery codes, which exist only while MFA is on; they are loaded only where a repository says so, and every method that changes them needs them loaded.</summary>
+    public IReadOnlyCollection<UserRecoveryCode> RecoveryCodes => _recoveryCodes;
 
     /// <summary>A user who registered themselves, which always takes a password.</summary>
     public static User Register(string email, string passwordHash)
@@ -119,7 +131,7 @@ public sealed class User : ITimestamped
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
 
         PasswordHash = passwordHash;
-        SecurityStamp = NewSecurityStamp();
+        RenewSecurityStamp();
         DropToken(UserTokenPurpose.PasswordReset);
         ClearAccessFailures();
     }
@@ -185,6 +197,94 @@ public sealed class User : ITimestamped
 
     /// <summary>Lifts a lockout for an admin, so the user has every attempt again.</summary>
     public void Unlock() => ClearAccessFailures();
+
+    /// <summary>Turns MFA on after a valid code for <paramref name="acceptedStep"/> and ends the user's other sessions; false when it is on already.</summary>
+    public bool EnableMfa(string totpSecret, IEnumerable<string> recoveryCodeHashes, long acceptedStep)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(totpSecret);
+        ArgumentNullException.ThrowIfNull(recoveryCodeHashes);
+
+        if (MfaEnabled)
+        {
+            return false;
+        }
+
+        TotpSecret = totpSecret;
+        LastTotpStep = acceptedStep;
+        RenewSecurityStamp();
+        ReplaceRecoveryCodes(recoveryCodeHashes);
+
+        return true;
+    }
+
+    /// <summary>Turns MFA off and ends the user's other sessions.</summary>
+    public void DisableMfa()
+    {
+        if (!MfaEnabled)
+        {
+            throw new InvalidOperationException("MFA is off.");
+        }
+
+        ResetMfa();
+    }
+
+    /// <summary>Removes the secret and the recovery codes, renewing the stamp only when MFA was on; returns whether it was.</summary>
+    public bool ResetMfa()
+    {
+        if (!MfaEnabled)
+        {
+            return false;
+        }
+
+        TotpSecret = null;
+        LastTotpStep = null;
+        _recoveryCodes.Clear();
+        RenewSecurityStamp();
+
+        return true;
+    }
+
+    /// <summary>Replaces every recovery code, keeping the ones already in the set so that applying it again after a failed save leaves one set only.</summary>
+    public void ReplaceRecoveryCodes(IEnumerable<string> codeHashes)
+    {
+        ArgumentNullException.ThrowIfNull(codeHashes);
+
+        if (!MfaEnabled)
+        {
+            throw new InvalidOperationException("Recovery codes exist only while MFA is on.");
+        }
+
+        var hashes = codeHashes.ToHashSet(StringComparer.Ordinal);
+        ArgumentOutOfRangeException.ThrowIfZero(hashes.Count, nameof(codeHashes));
+
+        _recoveryCodes.RemoveAll(code => !hashes.Contains(code.CodeHash));
+
+        foreach (var hash in hashes.Where(hash => _recoveryCodes.All(code => code.CodeHash != hash)))
+        {
+            _recoveryCodes.Add(new UserRecoveryCode(hash));
+        }
+    }
+
+    /// <summary>Accepts the step of a valid code unless it is not later than the last one used, which makes it a replay.</summary>
+    public bool AcceptTotpStep(long step)
+    {
+        if (!MfaEnabled || step <= LastTotpStep)
+        {
+            return false;
+        }
+
+        LastTotpStep = step;
+
+        return true;
+    }
+
+    /// <summary>Removes the recovery code with this hash, which leaves the user itself unchanged; false when there is none.</summary>
+    public bool ConsumeRecoveryCode(string codeHash)
+    {
+        ArgumentNullException.ThrowIfNull(codeHash);
+
+        return _recoveryCodes.RemoveAll(code => code.CodeHash == codeHash) > 0;
+    }
 
     public void Activate() => IsActive = true;
 
@@ -255,6 +355,8 @@ public sealed class User : ITimestamped
     private UserToken? TokenFor(UserTokenPurpose purpose) => _tokens.SingleOrDefault(token => token.Purpose == purpose);
 
     private void DropToken(UserTokenPurpose purpose) => _tokens.RemoveAll(token => token.Purpose == purpose);
+
+    private void RenewSecurityStamp() => SecurityStamp = NewSecurityStamp();
 
     private static string NewSecurityStamp() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 

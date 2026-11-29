@@ -49,6 +49,29 @@ public sealed class RateLimitingTests(PostgreSqlFixture database)
     }
 
     [Fact]
+    public async Task The_mfa_challenge_and_the_security_posts_share_the_account_limit()
+    {
+        var (factory, _) = await StartAsync(logToDatabase: false, ("RateLimiting:Account:PermitLimit", "1"));
+        await using var _ = factory;
+        using var browser = Browser(factory, ClientAddress);
+        var page = await browser.GetStringAsync("/account/login", Cancellation);
+
+        // Without a challenge the first post only sends the user back to sign in, which still counts as a request.
+        using var allowed = await PostWithTokenOfAsync(browser, page, "/account/login/mfa", ("Code", "123456"));
+
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, allowed.StatusCode);
+
+        foreach (var path in new[] { "/account/login/mfa", "/account/security/enable", "/account/security/disable", "/account/security/recovery-codes" })
+        {
+            using var rejected = await PostWithTokenOfAsync(browser, page, path, ("Code", "123456"));
+
+            Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+            Assert.Equal(60, RetryAfterSeconds(rejected));
+            Assert.Contains("Too many attempts. Try again in a minute.", await rejected.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task Email_validation_over_the_limit_gets_an_empty_answer()
     {
         var (factory, _) = await StartAsync(logToDatabase: false, ("RateLimiting:Account:PermitLimit", "1"));

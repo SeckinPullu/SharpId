@@ -20,9 +20,12 @@ public sealed record AuthorizationRequest
 /// <summary>The <c>prompt</c> values of an authorization request that SharpId acts on.</summary>
 public readonly record struct RequestedPrompts(bool None, bool Login, bool Consent);
 
-/// <summary>The user behind the session cookie, when they last entered their password, and the security stamp they signed in with.</summary>
+/// <summary>The user behind the session cookie, when they last signed in, the security stamp they signed in with and how they proved who they are.</summary>
 public sealed record UserSession(Guid UserId, DateTimeOffset? AuthenticatedAt, string SecurityStamp)
 {
+    /// <summary>How the user proved who they are when the session began.</summary>
+    public IReadOnlyList<string> Amr { get; init; } = AuthenticationMethods.Password;
+
     // Leaves the stamp out of ToString, since it is security state.
     private bool PrintMembers(StringBuilder builder)
     {

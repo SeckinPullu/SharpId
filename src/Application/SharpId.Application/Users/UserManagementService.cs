@@ -132,6 +132,24 @@ public sealed class UserManagementService(
     public Task<Result> UnlockAsync(Guid id, CancellationToken cancellationToken = default) =>
         ChangeAsync(id, user => user.Unlock(), cancellationToken);
 
+    /// <summary>Removes the authenticator and the recovery codes, ending the user's other sessions only when MFA was on; the Admin API cannot turn it on.</summary>
+    public async Task<Result> ResetMfaAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // The recovery codes must be loaded to be removed with the secret.
+        if (await users.FindWithRecoveryCodesAsync(id, cancellationToken) is not { } user)
+        {
+            return Result.Failure(UserErrors.NotFound);
+        }
+
+        if (user.ResetMfa())
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            logger.LogInformation("MFA reset for user {UserId}", id);
+        }
+
+        return Result.Success();
+    }
+
     /// <summary>Stops the user from signing in; their next code or refresh exchange fails.</summary>
     public Task<Result> DeactivateAsync(Guid id, CancellationToken cancellationToken = default) =>
         ChangeAsync(id, user => user.Deactivate(), cancellationToken);

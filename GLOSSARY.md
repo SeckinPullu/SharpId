@@ -29,7 +29,7 @@ A named permission a user holds, listed in access tokens under the `role` claim;
 _Avoid_: Group, permission, claim
 
 **Security stamp**:
-A random value each user holds and each session carries; setting a password renews it, which ends the user's other sessions.
+A random value each user holds and each session carries; setting a password and turning MFA on or off renew it, which ends the user's other sessions.
 _Avoid_: Session version, concurrency stamp
 
 **User token**:
@@ -41,8 +41,16 @@ Proof that a user controls their email address, given by using the link of a con
 _Avoid_: Email verification, activation
 
 **Lockout**:
-A time during which a user cannot sign in, started by too many wrong passwords and stored on the user; sign-in answers as for a wrong password.
+A time during which a user cannot sign in, started by too many wrong passwords or MFA codes and stored on the user; sign-in answers as for a wrong password.
 _Avoid_: Ban, block, suspension
+
+**MFA challenge**:
+The step after a right password where a user with MFA enters a code from their authenticator or a recovery code before a session starts.
+_Avoid_: Second step, 2FA prompt
+
+**Recovery code**:
+A single-use code that replaces an authenticator code, shown once when MFA is turned on or new codes are made, and stored only as a hash.
+_Avoid_: Backup code, reset code
 
 **Personal data**:
 User values encrypted at rest, such as email and phone.

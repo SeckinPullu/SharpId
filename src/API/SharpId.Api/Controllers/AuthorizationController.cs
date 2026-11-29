@@ -164,7 +164,7 @@ public sealed class AuthorizationController(
         return SignIn(new ClaimsPrincipal(identity), Scheme);
     }
 
-    // Keeps the grant, its scopes, authorization and auth_time, and replaces the personal data and roles with what the user has now.
+    // Keeps the grant, its scopes, authorization, auth_time and amr, and replaces the personal data and roles with what the user has now.
     private static ClaimsPrincipal WithFreshClaims(ClaimsPrincipal principal, UserTokenClaims claims)
     {
         var identity = new ClaimsIdentity(
@@ -228,6 +228,8 @@ public sealed class AuthorizationController(
             identity.SetClaim(Claims.AuthenticationTime, authenticatedAt.ToUnixTimeSeconds());
         }
 
+        // A JSON array like role, which the destinations below keep in the id_token alone.
+        identity.AddClaim(new Claim(Claims.AuthenticationMethodReference, JsonSerializer.Serialize(grant.Amr), JsonClaimValueTypes.JsonArray));
         identity.SetScopes(grant.Scopes);
 
         if (grant.ConsentId is not null)

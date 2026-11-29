@@ -19,4 +19,8 @@ public sealed class LoginViewModel
     /// <summary>The user just chose a new password and is asked to sign in with it.</summary>
     [BindNever]
     public bool PasswordReset { get; set; }
+
+    /// <summary>The MFA challenge ended or went stale, so the user starts over.</summary>
+    [BindNever]
+    public bool SignInAgain { get; set; }
 }

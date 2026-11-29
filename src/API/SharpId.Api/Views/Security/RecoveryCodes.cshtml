@@ -1,0 +1,13 @@
+@model RecoveryCodesViewModel
+@{
+    ViewData["Title"] = "Recovery codes";
+}
+<h1>@Model.Heading</h1>
+<p>Save these recovery codes somewhere safe. Each one works once when you cannot use your authenticator, and they are shown only now.</p>
+<ul class="codes">
+    @foreach (var code in Model.Codes)
+    {
+        <li><code>@code</code></li>
+    }
+</ul>
+<p><a asp-action="Index">Done</a></p>

@@ -4,7 +4,6 @@ using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Abstractions.Security;
 using SharpId.Application.Common;
 using SharpId.Application.Options;
-using SharpId.Domain;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.Users;
@@ -23,10 +22,7 @@ public sealed class UserService(
     TimeProvider timeProvider,
     ILogger<UserService> logger)
 {
-    /// <summary>How often a successful sign-in's write is tried again after a concurrent write to the same user.</summary>
-    private const int SuccessRetries = 3;
-
-    private readonly LockoutPolicy _lockoutPolicy = new(lockout.MaxFailedAttempts, lockout.FailureWindow, lockout.Duration);
+    private readonly UserWrites _writes = new(users, unitOfWork, lockout, logger);
 
     public bool RegistrationEnabled => registration.Enabled;
 
@@ -129,7 +125,7 @@ public sealed class UserService(
 
             if (user.IsActive)
             {
-                await RecordFailureAsync(user, now, cancellationToken);
+                await _writes.RecordFailureAsync(user, now, cancellationToken);
             }
 
             return Result.Failure<AuthenticatedUser>(UserErrors.InvalidCredentials);
@@ -156,39 +152,16 @@ public sealed class UserService(
         {
             logger.LogInformation("Sign-in of user {UserId} waits for email confirmation", user.Id);
         }
+        else if (authenticated.MustChallengeMfa)
+        {
+            logger.LogInformation("Sign-in of user {UserId} waits for the MFA challenge", user.Id);
+        }
         else
         {
             logger.LogInformation("User {UserId} signed in", user.Id);
         }
 
         return Result.Success(authenticated);
-    }
-
-    private async Task RecordFailureAsync(User user, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var lockedOut = false;
-
-        // Every conflict is another writer's progress, so within the attempts allowed a reread finds the lockout.
-        await SaveWithRetryAsync(
-            user,
-            current =>
-            {
-                if (!current.IsActive || current.IsLockedOut(now))
-                {
-                    return false;
-                }
-
-                lockedOut = current.RecordFailedSignIn(now, _lockoutPolicy);
-
-                return true;
-            },
-            _lockoutPolicy.MaxFailedAttempts,
-            cancellationToken);
-
-        if (lockedOut)
-        {
-            logger.LogInformation("User {UserId} locked out", user.Id);
-        }
     }
 
     /// <summary>Clears counted failures and upgrades an outdated hash, returning false when a change to the user voids the sign-in.</summary>
@@ -200,11 +173,11 @@ public sealed class UserService(
         var upgradedHash = verification == PasswordVerification.SuccessRehashNeeded ? passwordHasher.Hash(password) : null;
         var valid = true;
 
-        var saved = await SaveWithRetryAsync(
+        var saved = await _writes.SaveWithRetryAsync(
             user,
             current =>
             {
-                // Only setting a password renews the stamp, so a new stamp means the checked password is no longer the user's.
+                // A renewed stamp ends every session, so a sign-in that was checked against the old one must not start another.
                 // A lockout that concurrent failures started since the check wins over this sign-in too.
                 if (current.SecurityStamp != verifiedStamp || !current.IsActive || current.IsLockedOut(now))
                 {
@@ -213,7 +186,8 @@ public sealed class UserService(
                     return false;
                 }
 
-                var changed = current.ClearAccessFailures();
+                // A user with MFA keeps the count until the challenge is passed, so a known password does not reset the guesses at codes.
+                var changed = !current.MfaEnabled && current.ClearAccessFailures();
 
                 // A concurrent sign-in may have upgraded the hash already.
                 if (upgradedHash is not null && current.PasswordHash == verifiedHash)
@@ -224,7 +198,7 @@ public sealed class UserService(
 
                 return changed;
             },
-            SuccessRetries,
+            UserWrites.SuccessRetries,
             cancellationToken);
 
         if (saved && valid && upgradedHash is not null && user.PasswordHash == upgradedHash)
@@ -235,43 +209,13 @@ public sealed class UserService(
         return saved && valid;
     }
 
-    /// <summary>Applies the change and saves it, reading the user again after each concurrent write, and returns false when it could not settle.</summary>
-    private async Task<bool> SaveWithRetryAsync(User user, Func<User, bool> change, int retries, CancellationToken cancellationToken)
+    // Email confirmation comes first, so a user who still has to confirm learns nothing about MFA.
+    private AuthenticatedUser Authenticated(User user)
     {
-        for (var retry = 0; ; retry++)
-        {
-            // The change returns false when the user, as read, needs no write.
-            if (!change(user))
-            {
-                return true;
-            }
+        var mustConfirmEmail = emails.ConfirmationRequired && !user.EmailConfirmed;
 
-            try
-            {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-
-                return true;
-            }
-            catch (ConcurrencyConflictException)
-            {
-                // A failure here only for existing users would tell accounts apart, so the caller answers as for bad credentials.
-                if (retry == retries)
-                {
-                    logger.LogWarning("Sign-in write for user {UserId} lost {Count} races in a row and was given up", user.Id, retries + 1);
-
-                    return false;
-                }
-
-                if (!await users.ReloadAsync(user, cancellationToken))
-                {
-                    return false;
-                }
-            }
-        }
+        return new(user.Id, user.SecurityStamp, mustConfirmEmail, MustChallengeMfa: !mustConfirmEmail && user.MfaEnabled);
     }
-
-    private AuthenticatedUser Authenticated(User user) =>
-        new(user.Id, user.SecurityStamp, MustConfirmEmail: emails.ConfirmationRequired && !user.EmailConfirmed);
 
     private static IEnumerable<Error> ToErrors(FluentValidation.Results.ValidationResult validation) =>
         validation.Errors.Select(failure => new Error(failure.ErrorCode, failure.ErrorMessage, failure.PropertyName));

@@ -224,6 +224,44 @@ public sealed class UserServiceTests
     }
 
     [Fact]
+    public async Task Sign_in_of_a_user_with_mfa_waits_for_the_challenge_and_keeps_counted_failures()
+    {
+        var user = GivenUser(PasswordVerification.Success);
+        user.EnableMfa("JBSWY3DPEHPK3PXP", [new string('a', UserRecoveryCode.CodeHashLength)], acceptedStep: 1);
+        SetStored(user, nameof(User.AccessFailedCount), 2);
+        SetStored<DateTimeOffset?>(user, nameof(User.LastFailedAt), _clock.Now);
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.True(result.Value.MustChallengeMfa);
+        Assert.False(result.Value.MustConfirmEmail);
+        Assert.Equal(2, user.AccessFailedCount);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        Assert.Contains(_logger.Entries, entry => entry.Message.Contains("MFA challenge", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sign_in_of_a_user_without_mfa_needs_no_challenge()
+    {
+        GivenUser(PasswordVerification.Success);
+
+        Assert.False((await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation)).Value.MustChallengeMfa);
+    }
+
+    [Fact]
+    public async Task Email_confirmation_comes_before_the_mfa_challenge()
+    {
+        _email.Provider = EmailProvider.Smtp;
+        _email.RequireConfirmation = true;
+        GivenUser(PasswordVerification.Success).EnableMfa("JBSWY3DPEHPK3PXP", [new string('a', UserRecoveryCode.CodeHashLength)], acceptedStep: 1);
+
+        var result = await CreateService().SignInAsync(new SignInRequest(Email, Password), Cancellation);
+
+        Assert.True(result.Value.MustConfirmEmail);
+        Assert.False(result.Value.MustChallengeMfa);
+    }
+
+    [Fact]
     public async Task A_wrong_password_never_reveals_that_confirmation_is_missing()
     {
         _email.Provider = EmailProvider.Smtp;

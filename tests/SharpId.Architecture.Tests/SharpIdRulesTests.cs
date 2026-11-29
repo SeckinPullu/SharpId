@@ -129,6 +129,14 @@ public sealed class SharpIdRulesTests
         Assert.DoesNotContain("SharpId.Infrastructure.Email.FixtureMailer", SharpIdRules.MailKitUsers(Fixtures));
 
     [Fact]
+    public void QrCoder_rule_detects_a_service_outside_infrastructure() =>
+        Assert.Contains("SharpId.Application.Services.QrCodeConsumer", SharpIdRules.QrCoderUsers(Fixtures));
+
+    [Fact]
+    public void QrCoder_rule_accepts_infrastructure() =>
+        Assert.DoesNotContain("SharpId.Infrastructure.Security.FixtureQrRenderer", SharpIdRules.QrCoderUsers(Fixtures));
+
+    [Fact]
     public void Abstraction_rule_detects_an_implementation_of_an_application_interface_outside_the_abstractions() =>
         Assert.Contains(
             "SharpId.Infrastructure.Jobs.MisplacedSender", SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions(Fixtures));

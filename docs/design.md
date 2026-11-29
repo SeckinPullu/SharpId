@@ -46,7 +46,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 | `SharpId.Application` | Services, DTOs, validators, options, Mapster registers, `IRepository` contracts, `IUnitOfWork`, abstractions for crypto, cache and email |
 | `SharpId.Persistence` | `SharpIdDbContext`, repositories, EF configurations, value converters |
 | `SharpId.Persistence.PostgreSql`, `.SqlServer` | Provider migrations |
-| `SharpId.Infrastructure` | Crypto, cache, email, OpenIddict server setup, background jobs |
+| `SharpId.Infrastructure` | Crypto (TOTP and QR codes included), cache, email, OpenIddict server setup, background jobs |
 | `SharpId.Api` | MVC controllers, Razor views, JSON API controllers, composition root |
 
 ## Application conventions
@@ -80,14 +80,15 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
 - Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes, left out when those scopes have none. `aud` arrives with Slice 7 and `role` with Slice 7b.
 - `role` lists the user's roles in the access token only, never in the `id_token` or `userinfo`, and code and refresh exchanges read it again. It is always a JSON array, even with one role, and is left out for a user without roles. Client Credentials tokens carry no `role`.
+- `amr` (RFC 8176) lists in the `id_token` how the user signed in: `["pwd"]` for a password alone, `["pwd","otp","mfa"]` with an authenticator code and `["pwd","mfa"]` with a recovery code. It is always a JSON array, never in access tokens or `userinfo`, and like `auth_time` it describes the session that granted the authorization.
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
 - Default lifetimes, all configurable: authorization code 5 minutes (`Tokens__AuthorizationCodeLifetime`, 30 seconds to 10 minutes), access token 15 minutes (`Tokens__AccessTokenLifetime`, 1 minute to 1 day, also used for the `id_token`), refresh token 14 days (`Tokens__RefreshTokenLifetime`, 1 hour to 90 days, longer than the access token). Startup fails outside these ranges.
 - Refresh tokens are issued only for the `offline_access` scope and only to clients with the `refresh_token` grant permission, public clients included. `offline_access` goes through consent like any other scope, without requiring `prompt=consent`.
 - Refresh tokens rotate: every use returns a new one, and the lifetime slides without an absolute cap. A reused refresh token is rejected without leeway, and every token of its authorization is revoked; the consent itself stays.
-- Code and refresh token exchanges check that the user still exists and is active, answering `invalid_grant` otherwise, and re-read the user's claims for the new `id_token` while keeping `auth_time`. Ending the browser session leaves refresh tokens untouched.
+- Code and refresh token exchanges check that the user still exists and is active, answering `invalid_grant` otherwise, and re-read the user's claims for the new `id_token` while keeping `auth_time` and `amr`. Ending the browser session leaves refresh tokens untouched.
 - Client Credentials is for confidential clients. The access token's `sub` is the `client_id`; no `id_token` or refresh token is issued, and `openid`, `email`, `profile`, `phone` and `offline_access` are rejected with `invalid_scope`.
 - Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization and asked again only for new scopes or `prompt=consent`.
-- `prompt=login` and `max_age` make the user enter the password again, and the `id_token` always carries `auth_time`. Whoever holds the browser can edit the authorization URL, so clients that need a fresh sign-in check `auth_time`, as OpenID Connect requires.
+- `prompt=login` and `max_age` make the user sign in again, with both steps for a user who has MFA ([Multi-factor authentication](#multi-factor-authentication)), and the `id_token` always carries `auth_time`. Whoever holds the browser can edit the authorization URL, so clients that need a fresh sign-in check `auth_time`, as OpenID Connect requires.
 - Authorization rejects a client with an unsupported consent type before asking the user to sign in. Authorization and `userinfo` check that the user still exists and is active.
 - Ending a session needs a confirmation unless a valid `id_token_hint` names the signed-in user. An invalid end session request, such as one with an unregistered `post_logout_redirect_uri`, lands on the login page without signing out.
 
@@ -106,21 +107,60 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - MVC controllers and Razor views in `SharpId.Api`, with the product name, logo and colors set by configuration. `Branding__Name` names the product on every page and defaults to `SharpId`.
 - `.resx` localization with English as default and Turkish included, selected by `Accept-Language`.
 - Antiforgery on every form and on the UI's JSON helpers.
+- Signed-in users reach `/account/security`, linked from the home page, to turn MFA on and off and to manage recovery codes ([Multi-factor authentication](#multi-factor-authentication)). It offers no password change or profile editing.
 - Login errors keep account existence hidden. Registration tells whether an email is taken ([ADR-0005](adr/0005-registration-reveals-taken-emails.md)).
-- The session cookie `__Host-sharpid` is HttpOnly, Secure and SameSite=Lax, lasts for the browser session with 8 hours of sliding expiration, and holds `sub` and the user's security stamp only. With `Server__RequireHttps` off, the session and antiforgery cookies drop the `__Host-` prefix and the Secure flag so plain HTTP development works.
+- The session cookie `__Host-sharpid` is HttpOnly, Secure and SameSite=Lax, lasts for the browser session with 8 hours of sliding expiration, and holds `sub`, the user's security stamp and `amr` only; a cookie without `amr` counts as `["pwd"]`. With `Server__RequireHttps` off, the session and antiforgery cookies drop the `__Host-` prefix and the Secure flag so plain HTTP development works.
 
 ### Security stamp
 
-- Every user has a random security stamp, stored in plain text and never cached. Only setting a password renews it, through a password reset or the Admin API's `POST .../password`; the hash upgrade on sign-in keeps it.
+- Every user has a random security stamp, stored in plain text and never cached. Setting a password, through a password reset or the Admin API's `POST .../password`, renews it, and so does turning MFA on or off, by the user or through the Admin API's reset; the hash upgrade on sign-in, a new set of recovery codes and deactivating keep it.
 - Authorize and consent, which read the user anyway, end a session whose stamp no longer matches. Other pages do not check it. A cookie without a stamp is rejected, so sessions from before the stamp existed sign in once more.
-- Setting a password also revokes every token issued to the user, refresh tokens included, and their ad-hoc authorizations through `IUserGrantStore`; permanent consents stay, so the next sign-in asks for no consent. It revokes after saving the new stamp, so no session holding the old one can be issued new tokens. Access tokens already issued stay valid at resource servers until they expire.
+- Setting a password also revokes every token issued to the user, refresh tokens included, and their ad-hoc authorizations through `IUserGrantStore`; permanent consents stay, so the next sign-in asks for no consent. It revokes after saving the new stamp, so no session holding the old one can be issued new tokens. Access tokens already issued stay valid at resource servers until they expire. Turning MFA on or off revokes no token.
+
+## Multi-factor authentication
+
+- MFA is optional for every user: no global or per-client requirement, no "remember this device". The Admin API cannot turn it on.
+- Time-based one-time passwords per RFC 6238, written in-house behind `ITotpService` in `SharpId.Application.Abstractions.Security` and implemented in `SharpId.Infrastructure.Security`: HMAC-SHA1, 6 digits, 30-second steps, 20-byte secrets and one step of tolerance either way. `IQrCodeRenderer` draws the `otpauth://` link as an inline SVG; `QRCoder` is referenced by `SharpId.Infrastructure` only, which an architecture rule enforces.
+- `User` holds the secret, encrypted (`User.TotpSecret`), and `LastTotpStep`. A code for a step at or before the last accepted one is a replay and fails.
+- Recovery codes live in `UserRecoveryCodes`, one row per code with a unique hash that cascades from `Users`, and exist only while MFA is on.
+- Logs name the user by ID only, at `Information`: MFA turned on or off, new recovery codes, challenge passed, wrong code and recovery code used with the number left. They never contain codes, secrets or `otpauth://` links. No email is sent.
+
+### Enrollment and the security page
+
+- `/account/security` is for signed-in users and shows whether MFA is on and how many recovery codes are left, with a warning at 2 or fewer. A session whose stamp no longer matches ends there, since it must not change MFA.
+- Turning MFA on generates a 20-byte secret and shows its QR code and the secret in base32 groups of 4. The secret travels in a Data Protection payload in a hidden field, bound to the user ID and valid for 10 minutes; nothing is stored until the user enters a valid code, and a wrong code there counts toward nothing. Then the secret is stored with 10 new recovery codes, shown once. The link is `otpauth://totp/{Branding__Name}:{email}` with `Branding__Name` as the issuer.
+- Turning MFA off and getting new recovery codes, which replace all the old ones, ask for the password and a code, which may be a recovery code; one used there is spent. A wrong password or code counts toward lockout like a wrong password at sign-in, and during a lockout these forms answer "Too many attempts. Try again later." while the session stays.
+- Pages that show a secret, a QR code or recovery codes are sent with `Cache-Control: no-store`, and codes appear in that response only.
+- Turning MFA on or off renews the security stamp, so the user's other sessions end, and re-signs the current session with the new stamp and its existing `amr`. Tokens are not revoked. A password reset, the Admin API's `POST .../password` and deactivating leave MFA as it is.
+
+### Sign-in
+
+- The order is password, email confirmation where it is required, the MFA challenge, then the session. Only a user who would otherwise get a session is challenged. `prompt=login` and `max_age` send the user through both steps.
+- The password step leaves the session cookie alone and sets `__Host-sharpid-mfa`: a Data Protection payload with the user ID, the security stamp and a local `returnUrl`, valid for 5 minutes. With `Server__RequireHttps` off it drops the `__Host-` prefix and the Secure flag, like the session cookie. A missing or expired cookie, or a stamp that changed since the password, sends the user back to the login page with "Sign in again.", keeping the `returnUrl` the cookie knew
+- `/account/login/mfa` has one input: exactly 6 digits are tried as an authenticator code and anything else as a recovery code, which ignores dashes, spaces and case. A wrong entry answers "Invalid code." and counts toward lockout. When the account is locked the page says "Too many attempts. Try again later." and drops the challenge cookie; the login page itself keeps the rule of [Lockout](#lockout).
+- The session carries `amr`: `["pwd","otp","mfa"]` after an authenticator code and `["pwd","mfa"]` after a recovery code.
+
+### Recovery codes
+
+- 10 codes of 80 random bits, shown as 16 base32 characters in groups of 4 (`xxxx-xxxx-xxxx-xxxx`) and stored as unkeyed SHA-256 ([ADR-0009](adr/0009-recovery-codes-unkeyed-hash.md)). Each works once, and new codes replace the whole set.
+
+### Concurrency
+
+- An authenticator code at the challenge is accepted by saving the step on the user, whose `Version` token ([ADR-0008](adr/0008-user-version-concurrency-token.md)) makes a parallel second use of the same code conflict. The retry reads the user again and decides on the new state: a replayed step fails as "Invalid code.", a changed security stamp or secret ends the challenge ("Sign in again."), and a lockout that began meanwhile answers "Too many attempts. Try again later." The session carries the stamp the challenge began with, never one read afterwards.
+- Every write that changes the secret or the recovery codes is one atomic save together with the code it spends, and is never retried: turning MFA on, off, new recovery codes, and a recovery code spent at the challenge. A conflict then saves nothing and spends no code. The security forms answer "The account changed while saving. Try again."; at the challenge the answer is "Invalid code." A recovery code is a row, so a parallel second use deletes no row and conflicts.
+- A conflict that loses a race for a code is not counted toward lockout, since the code was right. Counting a failure and clearing the count retry as at sign-in.
+- The recovery codes load only on these paths, not with every user read.
+
+### Admin reset
+
+- `DELETE /api/v1/users/{id}/mfa` removes the secret and the recovery codes, answers 204 also when MFA is off and 404 for an unknown user, and is logged like every Admin API write. The security stamp is renewed only when MFA was on, which ends the user's sessions, and the user signs in with the password alone afterwards.
 
 ## Personal data encryption
 
 See [ADR-0003](adr/0003-field-encryption-and-blind-index.md).
 
 - **Encrypted with AES-256-GCM:** email, phone, first name, last name, TOTP secret.
-- **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens. User tokens use unkeyed SHA-256, since 256 random bits cannot be guessed from their hash.
+- **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens. User tokens use unkeyed SHA-256, since 256 random bits cannot be guessed from their hash, and recovery codes do too with 80 random bits ([ADR-0009](adr/0009-recovery-codes-unkeyed-hash.md)).
 - `Encryption__MasterSecret` is the root and must be at least 32 bytes; `openssl rand -base64 32` makes a suitable value. HKDF-SHA256 derives separate encryption and blind index keys and a 4-byte key id.
 - A stored value is `base64(format | key id | nonce | ciphertext | tag)`. The key id is the key version, and because it comes from the secret it stays stable across rotation.
 - Each encrypted property has a fixed context such as `User.Email`. The context and the header are authenticated, so moving a ciphertext to another column or editing its header fails decryption. Contexts never change once data exists.
@@ -213,11 +253,11 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - `POST .../password` sets a password, `.../unlock` lifts a lockout ([Lockout](#lockout)), and `.../activate` and `.../deactivate` toggle the user. No call removes a password or forces a change at the next sign-in. Setting a password ends the user's sessions and revokes their tokens ([Security stamp](#security-stamp)). Deactivating revokes none, since exchanges and `userinfo` already reject inactive users, but it voids every link sent to the user. Changing the email to a different address voids them too.
 - `POST .../send-confirmation` and `.../send-password-reset` send a new link at once, without the cooldown, and answer 204. They answer 404 for an unknown user, then 409 with `user.inactive` for an inactive user, then 409 with `Email__Provider=None` or, for the confirmation, an email already confirmed; a 409 issues no token and sends nothing. For a user without a password the reset link works as an invitation.
 - Delete removes the user's authorizations and tokens first and then the user, so a failure leaves no orphaned consent and a retry is safe.
-- A user reads as `id`, `email`, `emailConfirmed`, `firstName`, `lastName`, `phoneNumber`, `isActive`, `hasPassword`, `lockedUntil`, `createdAt` and `updatedAt`; roles are read through their own endpoint. `lockedUntil` is the end of a lockout in force at the read, and null otherwise.
+- A user reads as `id`, `email`, `emailConfirmed`, `firstName`, `lastName`, `phoneNumber`, `isActive`, `hasPassword`, `mfaEnabled`, `lockedUntil`, `createdAt` and `updatedAt`; roles are read through their own endpoint. `lockedUntil` is the end of a lockout in force at the read, and null otherwise.
 - Users are listed in `Id` order and filtered by exact email through the blind index (`?email=`) and by role (`?role=`); the filters combine, and an unknown role gives an empty list.
 - A role reads as `name`, `description`, `createdAt` and `updatedAt`. Its `name` is unique and matches `^[a-z0-9][a-z0-9._:-]{0,63}$`, so a lookup with any other name finds nothing on every provider, and the `description` has at most 1000 characters. The name never changes. Role names are not personal data and are stored in plain text. Users hold roles through a `UserRoles` table, without a limit per user; many roles make access tokens larger.
 - Deleting a role removes it from every user; access tokens already issued keep it until they expire.
-- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role. Users also have `POST /api/v1/users/{id}/send-confirmation` and `.../send-password-reset`, and `POST /api/v1/users/{id}/unlock`, which answers 204, or 404 for an unknown user.
+- Endpoints: `/api/v1/roles` (list by name, get, create, `PUT` of the description, delete), `GET /api/v1/users/{id}/roles` (every role by name, unpaged), and `PUT` and `DELETE` on `/api/v1/users/{id}/roles/{roleName}`, which answer 204 whether or not the user already had the role and 404 for an unknown user or role. Users also have `POST /api/v1/users/{id}/send-confirmation` and `.../send-password-reset`, and `POST /api/v1/users/{id}/unlock`, which answers 204, or 404 for an unknown user. `DELETE /api/v1/users/{id}/mfa` removes the authenticator and the recovery codes ([Multi-factor authentication](#multi-factor-authentication)); the Admin API cannot turn MFA on.
 - Roles are managed through the Admin API only; the bootstrap declares none.
 
 ### Conventions
@@ -262,11 +302,11 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 ### Lockout
 
 - Lockout is stored on the user in the database, so it holds across replicas. It cannot be turned off.
-- Only a wrong password for an active user who has a password counts; an unknown email, a user without a password and an inactive user never do.
+- Only a wrong password for an active user who has a password counts, and so does a wrong MFA code ([Multi-factor authentication](#multi-factor-authentication)); an unknown email, a user without a password and an inactive user never do.
 - The failure window slides from the last failure: a failure more than `Lockout__FailureWindow` after the previous one starts the count again. The failure that reaches `Lockout__MaxFailedAttempts` locks the user for `Lockout__Duration`.
 - Defaults: 5 attempts (3 to 20), 15 minutes of lockout (1 minute to 1 day) and a 1 hour window (1 minute to 1 day). Startup fails outside these ranges.
-- During a lockout the password is not checked: sign-in spends a simulated verification, as for an unknown email, and answers "Invalid email or password." whatever the password. The UI never mentions the lockout, attempts during it are not counted, and no email is sent.
-- A successful sign-in, setting a password (a reset or the Admin API's `POST .../password`) and the Admin API's `POST .../unlock` clear the count. An ended lockout counts as none, and the next failure starts a new count.
+- During a lockout the password is not checked: sign-in spends a simulated verification, as for an unknown email, and answers "Invalid email or password." whatever the password. The login page never mentions the lockout, attempts during it are not counted, and no email is sent. The MFA challenge and the security page, which only a user who knows the password reaches, say "Too many attempts. Try again later."
+- A successful sign-in, setting a password (a reset or the Admin API's `POST .../password`) and the Admin API's `POST .../unlock` clear the count. For a user with MFA a right password clears nothing, so it cannot reset the guesses at codes; passing the challenge does, and so does a successful change on the security page. An ended lockout counts as none, and the next failure starts a new count.
 - `User` has a `Version` concurrency token ([ADR-0008](adr/0008-user-version-concurrency-token.md)). After a concurrency conflict, sign-in writes read the user again and retry: counting a failure up to `Lockout__MaxFailedAttempts` times, clearing the count or upgrading the hash up to 3 times. A reread that finds a lockout, an inactive user or a renewed security stamp ends the attempt. Once the retries run out the answer is "Invalid email or password." with a warning naming the user ID. Other writes keep their error path, 409 in the Admin API.
 - Requests already past the lockout check when it starts are still verified, so concurrency can let a few guesses more than the limit through; the per-IP rate limit bounds that.
 - A wrong password for an active user saves the count, which an unknown email does not, so timing can still tell accounts apart, as with forgot password. The per-IP rate limit slows such probing.
@@ -276,7 +316,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 - The built-in ASP.NET Core rate limiter with sliding windows of 6 segments, partitioned by client IP: `RemoteIpAddress` after the forwarded headers, with IPv6 addresses grouped by their /64 prefix. Without `Proxy__KnownNetworks` every client behind a proxy shares the proxy's address and its limit.
 - Counters are per replica, which is accepted because lockout is the primary defense.
-- `Account`, 20 requests a minute by default: the POSTs of login, register, forgot password, resend confirmation, reset password and confirm email, and `/account/validate-email`, sharing one count per IP.
+- `Account`, 20 requests a minute by default: the POSTs of login, the MFA challenge, the security page (enable, disable and new recovery codes), register, forgot password, resend confirmation, reset password and confirm email, and `/account/validate-email`, sharing one count per IP.
 - `Token`, 120 requests a minute by default: `/connect/token`, counted before OpenIddict rejects a request.
 - GET pages, authorize, `userinfo`, end session and the Admin API are not limited.
 - `RateLimiting__Enabled` defaults to on. `RateLimiting__Account__PermitLimit`, `__Account__Window`, `__Token__PermitLimit` and `__Token__Window` set the policies, from 1 to 10,000 requests and from 1 second to 1 hour. Startup fails outside these ranges.

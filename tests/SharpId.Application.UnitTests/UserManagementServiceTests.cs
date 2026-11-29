@@ -264,6 +264,57 @@ public sealed class UserManagementServiceTests
     }
 
     [Fact]
+    public async Task Resetting_mfa_removes_the_authenticator_and_the_codes_and_renews_the_stamp_and_logs_the_user_id()
+    {
+        var user = Stored();
+        user.EnableMfa("JBSWY3DPEHPK3PXP", [new string('a', UserRecoveryCode.CodeHashLength)], acceptedStep: 1);
+        _users.FindWithRecoveryCodesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        var stamp = user.SecurityStamp;
+
+        Assert.True((await Service().ResetMfaAsync(user.Id, Cancellation)).IsSuccess);
+
+        Assert.False(user.MfaEnabled);
+        Assert.Empty(user.RecoveryCodes);
+        Assert.NotEqual(stamp, user.SecurityStamp);
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Contains(user.Id.ToString(), entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Resetting_mfa_that_is_off_succeeds_without_a_write_or_a_new_stamp()
+    {
+        var user = Stored();
+        _users.FindWithRecoveryCodesAsync(user.Id, Arg.Any<CancellationToken>()).Returns(user);
+        var stamp = user.SecurityStamp;
+
+        Assert.True((await Service().ResetMfaAsync(user.Id, Cancellation)).IsSuccess);
+
+        Assert.Equal(stamp, user.SecurityStamp);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Resetting_mfa_of_a_missing_user_is_not_found()
+    {
+        Assert.Equal([UserErrors.NotFound], (await Service().ResetMfaAsync(Guid.NewGuid(), Cancellation)).Errors);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_user_reads_as_having_mfa_on_or_off()
+    {
+        var user = Stored();
+        var service = Service();
+
+        Assert.False((await service.GetAsync(user.Id, Cancellation)).Value.MfaEnabled);
+
+        user.EnableMfa("JBSWY3DPEHPK3PXP", [new string('a', UserRecoveryCode.CodeHashLength)], acceptedStep: 1);
+
+        Assert.True((await service.GetAsync(user.Id, Cancellation)).Value.MfaEnabled);
+    }
+
+    [Fact]
     public async Task A_user_reads_as_locked_until_the_lockout_ends()
     {
         var user = Stored();

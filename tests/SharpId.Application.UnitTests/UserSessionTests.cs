@@ -38,4 +38,13 @@ public sealed class UserSessionTests
     [Fact]
     public void The_security_stamp_stays_out_of_the_text_form() =>
         Assert.DoesNotContain("secret-stamp", new UserSession(Guid.NewGuid(), Now, "secret-stamp").ToString(), StringComparison.Ordinal);
+
+    [Fact]
+    public void A_session_counts_as_password_only_unless_it_says_otherwise()
+    {
+        var session = new UserSession(Guid.NewGuid(), Now, "stamp");
+
+        Assert.Equal(["pwd"], session.Amr);
+        Assert.Equal(["pwd", "otp", "mfa"], (session with { Amr = AuthenticationMethods.PasswordAndAuthenticator }).Amr);
+    }
 }
