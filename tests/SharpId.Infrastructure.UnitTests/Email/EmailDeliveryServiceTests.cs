@@ -119,7 +119,7 @@ public sealed class EmailDeliveryServiceTests
     public void Smtp_security_maps_to_mailkit(SmtpSecurity security, MailKit.Security.SecureSocketOptions expected) =>
         Assert.Equal(expected, SmtpEmailSender.Security(security));
 
-    private static AccountEmail Email(UserTokenPurpose purpose) => new(purpose, Guid.NewGuid(), Address, Token);
+    private static AccountEmail Email(UserTokenPurpose purpose) => new(purpose, Guid.NewGuid(), Address, Token, "en");
 
     private EmailDeliveryService Service(EmailQueue queue) =>
         new(
@@ -127,7 +127,8 @@ public sealed class EmailDeliveryServiceTests
             new AccountEmailTemplates(
                 Options.Create(new ServerOptions { Issuer = "https://auth.example.com" }),
                 Options.Create(new BrandingOptions()),
-                _options),
+                _options,
+                Options.Create(new LocalizationOptions())),
             _transport,
             _options,
             _logger);

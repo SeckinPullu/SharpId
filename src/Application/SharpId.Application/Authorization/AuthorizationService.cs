@@ -10,6 +10,7 @@ public sealed class AuthorizationService(
     IUserRepository users,
     IClientDirectory clients,
     IConsentStore consents,
+    IScopeDirectory scopes,
     TimeProvider timeProvider,
     ILogger<AuthorizationService> logger)
 {
@@ -49,7 +50,7 @@ public sealed class AuthorizationService(
 
         return request.Prompts.None
             ? new AuthorizationRejected(AuthorizationErrors.ConsentRequired, "The user has to approve the requested scopes.")
-            : new ConsentRequired(client.DisplayName, [.. request.Scopes.Select(StandardScopes.Describe)]);
+            : new ConsentRequired(client.DisplayName, await DescribeAsync(request.Scopes, cancellationToken));
     }
 
     /// <summary>Records the user's approval and approves the request it was given for.</summary>
@@ -89,6 +90,26 @@ public sealed class AuthorizationService(
         }
 
         return [new UserClaim(UserClaims.Subject, SubjectIdentifier.For(user.Id)), .. UserClaims.For(user, scopes)];
+    }
+
+    private async Task<IReadOnlyList<ConsentScope>> DescribeAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken)
+    {
+        var described = new List<ConsentScope>(names.Count);
+
+        foreach (var name in names)
+        {
+            if (StandardScopes.All.Contains(name))
+            {
+                described.Add(new ConsentScope(name, null, null, Standard: true));
+            }
+            else
+            {
+                var stored = await scopes.FindAsync(name, cancellationToken);
+                described.Add(new ConsentScope(name, stored?.DisplayName, stored?.Description, Standard: false));
+            }
+        }
+
+        return described;
     }
 
     private AuthorizationApproved Approve(User user, ClientInfo client, AuthorizationRequest request, string? consentId)

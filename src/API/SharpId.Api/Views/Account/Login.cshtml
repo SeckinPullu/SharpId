@@ -1,30 +1,30 @@
 @model LoginViewModel
 @{
-    ViewData["Title"] = "Sign in";
+    ViewData["Title"] = T["Login.Title"];
 }
-<h1>Sign in to @Branding.Name</h1>
+<h1>@T["Login.Heading", Branding.Name]</h1>
 @if (Model.PasswordReset)
 {
-    <p class="notice" role="status">Your password has been changed. Sign in with your new password.</p>
+    <p class="notice" role="status">@T["Login.PasswordReset"]</p>
 }
 @if (Model.SignInAgain)
 {
-    <p class="errors" role="alert">Sign in again.</p>
+    <p class="errors" role="alert">@T["Login.SignInAgain"]</p>
 }
 <form method="post" asp-action="Login">
     <div asp-validation-summary="All" class="errors"></div>
     <input type="hidden" asp-for="ReturnUrl" />
-    <label asp-for="Email">Email</label>
+    <label asp-for="Email">@T["Common.Email"]</label>
     <input asp-for="Email" type="email" autocomplete="username" required />
-    <label asp-for="Password">Password</label>
+    <label asp-for="Password">@T["Common.Password"]</label>
     <input asp-for="Password" type="password" autocomplete="current-password" required />
-    <button type="submit">Sign in</button>
+    <button type="submit">@T["Login.Submit"]</button>
 </form>
 @if (Model.PasswordResetEnabled)
 {
-    <p><a asp-action="ForgotPassword">Forgot your password?</a></p>
+    <p><a asp-action="ForgotPassword">@T["ForgotPassword.Heading"]</a></p>
 }
 @if (Model.RegistrationEnabled)
 {
-    <p>No account yet? <a asp-action="Register" asp-route-returnUrl="@Model.ReturnUrl">Create one</a></p>
+    <p>@T["Login.NoAccount"] <a asp-action="Register" asp-route-returnUrl="@Model.ReturnUrl">@T["Login.CreateAccount"]</a></p>
 }

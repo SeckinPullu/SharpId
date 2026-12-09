@@ -1,8 +1,8 @@
 @model SecurityViewModel
 @{
-    ViewData["Title"] = "Security";
+    ViewData["Title"] = T["Security.Title"];
 }
-<h1>Security</h1>
+<h1>@T["Security.Title"]</h1>
 @if (Model.Notice is not null)
 {
     <p class="notice" role="status">@Model.Notice</p>
@@ -10,35 +10,35 @@
 <div asp-validation-summary="All" class="errors"></div>
 @if (Model.Enabled)
 {
-    <h2>Two-factor authentication is on</h2>
-    <p>You have @Model.RecoveryCodesLeft recovery @(Model.RecoveryCodesLeft == 1 ? "code" : "codes") left.</p>
+    <h2>@T["Security.On"]</h2>
+    <p>@T[Model.RecoveryCodesLeft == 1 ? "Security.CodesLeft.One" : "Security.CodesLeft.Other", Model.RecoveryCodesLeft]</p>
     @if (Model.RecoveryCodesLow)
     {
-        <p class="errors" role="alert">You are running out of recovery codes. Generate new ones.</p>
+        <p class="errors" role="alert">@T["Security.CodesLow"]</p>
     }
-    <h2>New recovery codes</h2>
-    <p>This replaces all your recovery codes. Enter your password and a code from your authenticator app or a recovery code.</p>
+    <h2>@T["Security.NewCodes"]</h2>
+    <p>@T["Security.NewCodesInstructions"]</p>
     <form method="post" asp-action="RecoveryCodes">
-        <label for="regenerate-password">Password</label>
+        <label for="regenerate-password">@T["Common.Password"]</label>
         <input id="regenerate-password" name="Password" type="password" autocomplete="current-password" required />
-        <label for="regenerate-code">Code</label>
+        <label for="regenerate-code">@T["Common.Code"]</label>
         <input id="regenerate-code" name="Code" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required />
-        <button type="submit">Generate new recovery codes</button>
+        <button type="submit">@T["Security.Generate"]</button>
     </form>
-    <h2>Turn off</h2>
-    <p>Enter your password and a code from your authenticator app or a recovery code.</p>
+    <h2>@T["Security.TurnOffHeading"]</h2>
+    <p>@T["Security.TurnOffInstructions"]</p>
     <form method="post" asp-action="Disable">
-        <label for="disable-password">Password</label>
+        <label for="disable-password">@T["Common.Password"]</label>
         <input id="disable-password" name="Password" type="password" autocomplete="current-password" required />
-        <label for="disable-code">Code</label>
+        <label for="disable-code">@T["Common.Code"]</label>
         <input id="disable-code" name="Code" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required />
-        <button type="submit" class="secondary">Turn off two-factor authentication</button>
+        <button type="submit" class="secondary">@T["Security.TurnOff"]</button>
     </form>
 }
 else
 {
-    <h2>Two-factor authentication is off</h2>
-    <p>Ask for a code from an authenticator app each time you sign in.</p>
-    <p><a asp-action="Enable">Turn on two-factor authentication</a></p>
+    <h2>@T["Security.Off"]</h2>
+    <p>@T["Security.OffInstructions"]</p>
+    <p><a asp-action="Enable">@T["Security.TurnOn"]</a></p>
 }
-<p><a asp-controller="Home" asp-action="Index">Back</a></p>
+<p><a asp-controller="Home" asp-action="Index">@T["Common.Back"]</a></p>

@@ -39,7 +39,9 @@ public sealed class RateLimitingTests(PostgreSqlFixture database)
         Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
         Assert.Equal(60, RetryAfterSeconds(rejected));
         Assert.Equal("text/html", rejected.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("Too many attempts. Try again in a minute.", await rejected.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+        var rejectedPage = await rejected.Content.ReadAsStringAsync(Cancellation);
+        Assert.Contains("Too many attempts. Try again in a minute.", rejectedPage, StringComparison.Ordinal);
+        Assert.Contains("<html lang=\"en\">", rejectedPage, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, loginPage.StatusCode);
         Assert.Equal(HttpStatusCode.OK, registerPage.StatusCode);
 
@@ -68,6 +70,46 @@ public sealed class RateLimitingTests(PostgreSqlFixture database)
             Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
             Assert.Equal(60, RetryAfterSeconds(rejected));
             Assert.Contains("Too many attempts. Try again in a minute.", await rejected.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task The_page_for_rejected_forms_is_written_in_the_browsers_language_with_the_branding()
+    {
+        var directory = Directory.CreateTempSubdirectory("sharpid-branding-").FullName;
+
+        try
+        {
+            var logo = Path.Combine(directory, "logo.svg");
+            await File.WriteAllTextAsync(logo, "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>", Cancellation);
+            var (factory, _) = await StartAsync(
+                logToDatabase: false,
+                ("RateLimiting:Account:PermitLimit", "1"),
+                ("Branding:Name", "Acme ID"),
+                ("Branding:LogoPath", logo),
+                ("Branding:AccentColor", "#123456"));
+            await using var _ = factory;
+            using var browser = Browser(factory, ClientAddress);
+            browser.DefaultRequestHeaders.Add("Accept-Language", "tr-TR,tr;q=0.9");
+            var page = await browser.GetStringAsync("/account/login", Cancellation);
+
+            (await PostWithTokenOfAsync(browser, page, "/account/login", ("Email", "ada@example.com"), ("Password", Password))).Dispose();
+            using var rejected = await PostWithTokenOfAsync(browser, page, "/account/login", ("Email", "ada@example.com"), ("Password", Password));
+            var html = WebUtility.HtmlDecode(await rejected.Content.ReadAsStringAsync(Cancellation));
+
+            Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+            Assert.Contains("<html lang=\"tr\">", html, StringComparison.Ordinal);
+            Assert.Contains("<title>Çok fazla deneme - Acme ID</title>", html, StringComparison.Ordinal);
+            Assert.Contains("Çok fazla deneme yapıldı. Bir dakika sonra yeniden deneyin.", html, StringComparison.Ordinal);
+            Assert.Contains("<img class=\"logo\" src=\"/branding/logo?v=", html, StringComparison.Ordinal);
+            Assert.Contains("alt=\"Acme ID\"", html, StringComparison.Ordinal);
+            Assert.Contains("<style>:root{--accent:#123456}", html, StringComparison.Ordinal);
+            Assert.Equal(["tr"], rejected.Content.Headers.ContentLanguage);
+            Assert.Contains("Accept-Language", rejected.Headers.Vary);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 

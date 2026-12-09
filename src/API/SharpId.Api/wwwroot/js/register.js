@@ -1,4 +1,5 @@
 // Shows whether the email can be registered. Only a hint: the server checks again on submit.
+// The page renders the texts in its language as data attributes of the form.
 (() => {
   const form = document.querySelector("form[data-validate-email-url]");
 
@@ -13,8 +14,8 @@
   const token = form.querySelector("input[name='__RequestVerificationToken']").value;
   const states = {
     unknown: { text: "", className: "", title: "" },
-    available: { text: "✓", className: "available", title: "Email is available" },
-    unavailable: { text: "✗", className: "unavailable", title: "Email is invalid or already registered" },
+    available: { text: "✓", className: "available", title: form.dataset.textAvailable },
+    unavailable: { text: "✗", className: "unavailable", title: form.dataset.textUnavailable },
   };
   let timer;
   let sequence = 0;
@@ -61,7 +62,7 @@
   });
 
   const matchPasswords = () =>
-    confirm.setCustomValidity(confirm.value === password.value ? "" : "Passwords do not match.");
+    confirm.setCustomValidity(confirm.value === password.value ? "" : form.dataset.textMismatch);
 
   password.addEventListener("input", matchPasswords);
   confirm.addEventListener("input", matchPasswords);

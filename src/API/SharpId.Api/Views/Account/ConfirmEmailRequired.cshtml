@@ -1,8 +1,8 @@
 @model ResendConfirmationViewModel
 @{
-    ViewData["Title"] = "Confirm your email";
+    ViewData["Title"] = T["ConfirmEmail.Title"];
 }
-<h1>Confirm your email</h1>
-<p>Confirm your email address before you sign in to @Branding.Name. Open the link we sent you, or ask for a new one.</p>
+<h1>@T["ConfirmEmail.Title"]</h1>
+<p>@T["ConfirmEmailRequired.Text", Branding.Name]</p>
 <partial name="_ResendConfirmation" model="Model" />
-<p><a asp-action="Login">Back to sign in</a></p>
+<p><a asp-action="Login">@T["Common.BackToSignIn"]</a></p>

@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Localization;
 using SharpId.Api.Authentication;
 using SharpId.Api.Filters;
 using SharpId.Api.Hosting;
+using SharpId.Api.Localization;
 using SharpId.Api.Models;
 using SharpId.Application.Authorization;
 using SharpId.Application.Users;
@@ -18,6 +20,7 @@ public sealed class AccountController(
     ConfirmationTickets tickets,
     MfaChallengeCookie challenges,
     TimeProvider timeProvider,
+    IStringLocalizer<UiText> text,
     ILogger<AccountController> logger) : Controller
 {
     [HttpGet("login")]
@@ -252,7 +255,7 @@ public sealed class AccountController(
     {
         foreach (var error in errors)
         {
-            ModelState.AddModelError(error.Field ?? string.Empty, error.Message);
+            ModelState.AddModelError(error.Field ?? string.Empty, text.ForError(error));
         }
     }
 }

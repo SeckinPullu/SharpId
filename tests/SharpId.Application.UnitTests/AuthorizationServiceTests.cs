@@ -3,6 +3,7 @@ using NSubstitute;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Authorization;
+using SharpId.Application.Scopes;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;
@@ -18,6 +19,7 @@ public sealed class AuthorizationServiceTests
     private readonly IUserRepository _users = Substitute.For<IUserRepository>();
     private readonly IClientDirectory _clients = Substitute.For<IClientDirectory>();
     private readonly IConsentStore _consents = Substitute.For<IConsentStore>();
+    private readonly IScopeDirectory _scopes = Substitute.For<IScopeDirectory>();
     private readonly User _user = TestUsers.With("Ada", "Lovelace");
 
     public AuthorizationServiceTests()
@@ -208,7 +210,28 @@ public sealed class AuthorizationServiceTests
 
         var consent = Assert.IsType<ConsentRequired>(decision);
         Assert.Equal("Web App", consent.ClientDisplayName);
-        Assert.Equal([StandardScopes.Describe(StandardScopes.OpenId), StandardScopes.Describe(StandardScopes.Email)], consent.Scopes);
+        Assert.Equal(
+            [new ConsentScope(StandardScopes.OpenId, null, null, Standard: true), new ConsentScope(StandardScopes.Email, null, null, Standard: true)],
+            consent.Scopes);
+        await _scopes.DidNotReceiveWithAnyArgs().FindAsync(default!, Cancellation);
+    }
+
+    [Fact]
+    public async Task The_consent_page_shows_a_stored_scope_with_its_display_name_and_description()
+    {
+        string[] scopes = [StandardScopes.OpenId, "orders.read", "gone"];
+        _scopes.FindAsync("orders.read", Arg.Any<CancellationToken>())
+            .Returns(new ScopeInfo("orders.read", "Orders", "Read your orders"));
+
+        var decision = await AuthorizeAsync(Request() with { Scopes = scopes });
+
+        Assert.Equal(
+            [
+                new ConsentScope(StandardScopes.OpenId, null, null, Standard: true),
+                new ConsentScope("orders.read", "Orders", "Read your orders", Standard: false),
+                new ConsentScope("gone", null, null, Standard: false),
+            ],
+            Assert.IsType<ConsentRequired>(decision).Scopes);
     }
 
     [Fact]
@@ -284,7 +307,7 @@ public sealed class AuthorizationServiceTests
         _consents.FindAsync(_user.Id, ClientId, Scopes, Arg.Any<CancellationToken>()).Returns(ConsentId);
 
     private AuthorizationService CreateService() =>
-        new(_users, _clients, _consents, new FixedTimeProvider(Now), NullLogger<AuthorizationService>.Instance);
+        new(_users, _clients, _consents, _scopes, new FixedTimeProvider(Now), NullLogger<AuthorizationService>.Instance);
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {

@@ -7,11 +7,12 @@ using SharpId.Domain.Entities;
 
 namespace SharpId.Infrastructure.Email;
 
-/// <summary>The English account emails; Slice 11 localizes them.</summary>
+/// <summary>Writes the account emails in the culture they were asked in.</summary>
 internal sealed class AccountEmailTemplates(
     IOptions<ServerOptions> server,
     IOptions<BrandingOptions> branding,
-    IOptions<EmailOptions> email)
+    IOptions<EmailOptions> email,
+    IOptions<LocalizationOptions> localization)
 {
     // The login UI serves these pages; the links carry the token and nothing else.
     internal const string ConfirmEmailPath = "account/confirm-email";
@@ -21,46 +22,48 @@ internal sealed class AccountEmailTemplates(
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        var culture = localization.Value.Resolve(message.Culture);
         var brand = branding.Value.Name;
 
         return message.Purpose switch
         {
             UserTokenPurpose.EmailConfirmation => Compose(
+                culture,
                 message.To,
-                $"Confirm your email for {brand}",
-                $"Confirm the email address of your {brand} account by opening this link:",
-                "Confirm your email",
+                "Confirmation",
+                brand,
                 Link(ConfirmEmailPath, message.Token),
-                email.Value.ConfirmationTokenLifetime,
-                "If you did not create an account, you can ignore this email."),
+                email.Value.ConfirmationTokenLifetime),
             UserTokenPurpose.PasswordReset => Compose(
+                culture,
                 message.To,
-                $"Choose a new password for {brand}",
-                $"Someone asked to choose a new password for your {brand} account. If it was you, open this link:",
-                "Choose a password",
+                "PasswordReset",
+                brand,
                 Link(ResetPasswordPath, message.Token),
-                email.Value.PasswordResetTokenLifetime,
-                "If you did not ask for this, you can ignore this email; nothing changes until the link is used."),
+                email.Value.PasswordResetTokenLifetime),
             _ => throw new ArgumentOutOfRangeException(nameof(message), message.Purpose, "Unknown email purpose."),
         };
     }
 
     /// <summary>A lifetime as people say it: whole days, whole hours or minutes.</summary>
-    internal static string Describe(TimeSpan lifetime) => lifetime switch
+    internal static string Describe(TimeSpan lifetime, CultureInfo culture) => lifetime switch
     {
-        { TotalDays: > 1 } when lifetime.TotalDays % 1 == 0 => Plural((int)lifetime.TotalDays, "day"),
-        { TotalHours: >= 1 } when lifetime.TotalHours % 1 == 0 => Plural((int)lifetime.TotalHours, "hour"),
-        _ => Plural((int)lifetime.TotalMinutes, "minute"),
+        { TotalDays: > 1 } when lifetime.TotalDays % 1 == 0 => Count(culture, "Day", (int)lifetime.TotalDays),
+        { TotalHours: >= 1 } when lifetime.TotalHours % 1 == 0 => Count(culture, "Hour", (int)lifetime.TotalHours),
+        _ => Count(culture, "Minute", (int)lifetime.TotalMinutes),
     };
 
-    private static EmailMessage Compose(
-        string to, string subject, string intro, string action, string link, TimeSpan lifetime, string outro)
+    private static EmailMessage Compose(CultureInfo culture, string to, string kind, string brand, string link, TimeSpan lifetime)
     {
-        var expiry = $"The link expires in {Describe(lifetime)}.";
+        var subject = EmailText.Format(culture, $"{kind}.Subject", brand);
+        var intro = EmailText.Format(culture, $"{kind}.Intro", brand);
+        var action = EmailText.Format(culture, $"{kind}.Action");
+        var outro = EmailText.Format(culture, $"{kind}.Outro");
+        var expiry = EmailText.Format(culture, "Expiry", Describe(lifetime, culture));
         var text = string.Join("\n\n", intro, link, expiry, outro) + "\n";
         var html = $"""
             <!DOCTYPE html>
-            <html lang="en">
+            <html lang="{Encode(culture.Name)}">
             <body style="font-family: system-ui, sans-serif; line-height: 1.5;">
             <p>{Encode(intro)}</p>
             <p><a href="{Encode(link)}">{Encode(action)}</a></p>
@@ -76,8 +79,8 @@ internal sealed class AccountEmailTemplates(
     private string Link(string path, string token) =>
         new Uri(new Uri(server.Value.Issuer!, UriKind.Absolute), $"{path}?token={Uri.EscapeDataString(token)}").AbsoluteUri;
 
-    private static string Plural(int count, string unit) =>
-        string.Create(CultureInfo.InvariantCulture, $"{count} {unit}{(count == 1 ? string.Empty : "s")}");
+    private static string Count(CultureInfo culture, string unit, int count) =>
+        EmailText.Format(culture, $"Lifetime.{unit}.{(count == 1 ? "One" : "Other")}", count);
 
     private static string Encode(string value) => WebUtility.HtmlEncode(value);
 }

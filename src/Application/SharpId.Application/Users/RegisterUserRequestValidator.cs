@@ -1,4 +1,5 @@
 using FluentValidation;
+using SharpId.Application.Common;
 
 namespace SharpId.Application.Users;
 
@@ -11,6 +12,6 @@ internal sealed class RegisterUserRequestValidator : AbstractValidator<RegisterU
         RuleFor(request => request.Password).NewPassword();
 
         RuleFor(request => request.ConfirmPassword)
-            .Equal(request => request.Password).WithMessage("Passwords do not match.");
+            .Equal(request => request.Password).WithMessage("Passwords do not match.").WithKey(UserErrors.Keys.PasswordMismatch);
     }
 }

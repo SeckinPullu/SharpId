@@ -14,7 +14,10 @@ public sealed record SignInRequired : AuthorizationDecision;
 public sealed record AuthorizationRejected(string Error, string Description) : AuthorizationDecision;
 
 /// <summary>The user has to approve the scopes on the consent page.</summary>
-public sealed record ConsentRequired(string ClientDisplayName, IReadOnlyList<ScopeDescription> Scopes) : AuthorizationDecision;
+public sealed record ConsentRequired(string ClientDisplayName, IReadOnlyList<ConsentScope> Scopes) : AuthorizationDecision;
+
+/// <summary>A scope on the consent page: an OpenID Connect scope, whose text the UI supplies, or a stored one with its own.</summary>
+public sealed record ConsentScope(string Name, string? DisplayName, string? Description, bool Standard);
 
 /// <summary>Tokens can be issued for the grant.</summary>
 public sealed record AuthorizationApproved(AuthorizationGrant Grant) : AuthorizationDecision;

@@ -30,6 +30,15 @@ public static class CacheRegistration
         return services;
     }
 
+    /// <summary>Wraps the registered scope directory and registry so scope reads are cached and writes drop them.</summary>
+    public static IServiceCollection AddScopeCaching(this IServiceCollection services)
+    {
+        Decorate<IScopeDirectory>(services, (inner, cache) => new CachingScopeDirectory(inner, cache));
+        Decorate<IScopeRegistry>(services, (inner, cache) => new CachingScopeRegistry(inner, cache));
+
+        return services;
+    }
+
     private static IDistributedCache CreateCache(CacheOptions options) => options.Provider switch
     {
         CacheProvider.Memory => new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),

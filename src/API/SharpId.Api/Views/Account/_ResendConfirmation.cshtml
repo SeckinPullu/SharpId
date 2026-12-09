@@ -1,5 +1,5 @@
 @model ResendConfirmationViewModel
 <form method="post" asp-action="ResendConfirmation">
     <input type="hidden" asp-for="Ticket" />
-    <button type="submit" class="secondary">Send the link again</button>
+    <button type="submit" class="secondary">@T["CheckEmail.Resend"]</button>
 </form>

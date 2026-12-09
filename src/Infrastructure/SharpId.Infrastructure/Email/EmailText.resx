@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Confirmation.Subject" xml:space="preserve">
+    <value>Confirm your email for {0}</value>
+  </data>
+  <data name="Confirmation.Intro" xml:space="preserve">
+    <value>Confirm the email address of your {0} account by opening this link:</value>
+  </data>
+  <data name="Confirmation.Action" xml:space="preserve">
+    <value>Confirm your email</value>
+  </data>
+  <data name="Confirmation.Outro" xml:space="preserve">
+    <value>If you did not create an account, you can ignore this email.</value>
+  </data>
+  <data name="PasswordReset.Subject" xml:space="preserve">
+    <value>Choose a new password for {0}</value>
+  </data>
+  <data name="PasswordReset.Intro" xml:space="preserve">
+    <value>Someone asked to choose a new password for your {0} account. If it was you, open this link:</value>
+  </data>
+  <data name="PasswordReset.Action" xml:space="preserve">
+    <value>Choose a password</value>
+  </data>
+  <data name="PasswordReset.Outro" xml:space="preserve">
+    <value>If you did not ask for this, you can ignore this email; nothing changes until the link is used.</value>
+  </data>
+  <data name="Expiry" xml:space="preserve">
+    <value>The link expires in {0}.</value>
+  </data>
+  <data name="Lifetime.Day.One" xml:space="preserve">
+    <value>{0} day</value>
+  </data>
+  <data name="Lifetime.Day.Other" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Lifetime.Hour.One" xml:space="preserve">
+    <value>{0} hour</value>
+  </data>
+  <data name="Lifetime.Hour.Other" xml:space="preserve">
+    <value>{0} hours</value>
+  </data>
+  <data name="Lifetime.Minute.One" xml:space="preserve">
+    <value>{0} minute</value>
+  </data>
+  <data name="Lifetime.Minute.Other" xml:space="preserve">
+    <value>{0} minutes</value>
+  </data>
+</root>

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using SharpId.Api.IntegrationTests.Infrastructure;
@@ -37,6 +38,37 @@ public sealed class CacheTests(PostgreSqlFixture database, RedisFixture redis)
         Assert.NotNull(cached);
         Assert.Equal(HttpStatusCode.Redirect, approved.StatusCode);
         Assert.NotNull(QueryValue(approved.Headers.Location, "code"));
+    }
+
+    [Fact]
+    public async Task With_redis_the_consent_page_shows_a_stored_scope_from_the_cache_and_its_change_at_once()
+    {
+        var connectionString = await database.CreateDatabaseAsync();
+        var settings = RedisSettings(redis.ConnectionString);
+        await using var writer = await StartAdminAsync(database, connectionString, settings: settings);
+        await using var reader = await StartAdminAsync(database, connectionString, settings: settings);
+        using var admin = writer.CreateBrowser();
+        var token = await AdminTokenAsync(admin);
+        await WriteAsync(admin, HttpMethod.Post, "/api/v1/scopes", token, new { name = "orders.read", displayName = "Read orders", description = "See the orders you placed" });
+        await WriteAsync(admin, HttpMethod.Post, "/api/v1/scopes", token, new { name = "inventory.write" });
+        await WriteAsync(admin, HttpMethod.Post, "/api/v1/clients", token, WebClient(ClientId, "openid", "orders.read", "inventory.write"));
+        using var browser = await SignedInBrowserAsync(reader, "ada@example.com");
+
+        var before = await ConsentScopesAsync(browser);
+        var cached = await reader.Services.GetRequiredService<IDistributedCache>().GetAsync("v1:scope:orders.read", Cancellation);
+        var unnamedCached = await reader.Services.GetRequiredService<IDistributedCache>().GetAsync("v1:scope:inventory.write", Cancellation);
+        var openidCached = await reader.Services.GetRequiredService<IDistributedCache>().GetAsync("v1:scope:openid", Cancellation);
+        await WriteAsync(admin, HttpMethod.Put, "/api/v1/scopes/orders.read", token, new { displayName = "View orders", description = "List and open your orders" });
+        var after = await ConsentScopesAsync(browser);
+
+        Assert.Contains("Read orders | See the orders you placed", before);
+        Assert.Contains("inventory.write", before);
+        Assert.NotNull(cached);
+        Assert.NotNull(unnamedCached);
+        Assert.Null(openidCached);
+        Assert.Contains("View orders | List and open your orders", after);
+        Assert.Contains("inventory.write", after);
+        Assert.DoesNotContain("Read orders | See the orders you placed", after);
     }
 
     [Fact]
@@ -95,6 +127,22 @@ public sealed class CacheTests(PostgreSqlFixture database, RedisFixture redis)
         (await RegisterAsync(browser, email)).Dispose();
 
         return browser;
+    }
+
+    // Each scope of the consent page as its display text, with its description after a bar.
+    private static async Task<string[]> ConsentScopesAsync(HttpClient browser)
+    {
+        using var response = await browser.GetAsync(AuthorizePath(ClientId, "openid orders.read inventory.write", NewPkce()), Cancellation);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(Cancellation));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        return
+        [
+            .. Regex.Matches(html, "<li>(.*?)</li>", RegexOptions.Singleline)
+                .Select(item => Regex.Replace(item.Groups[1].Value.Replace("<span class=\"hint\">", " | ", StringComparison.Ordinal), "<[^>]+>", string.Empty))
+                .Select(text => Regex.Replace(text, @"\s+", " ").Trim()),
+        ];
     }
 
     private static Task<HttpResponseMessage> AuthorizeAsync(HttpClient browser) =>

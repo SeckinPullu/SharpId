@@ -1,9 +1,9 @@
 @model SignOutViewModel
 @{
-    ViewData["Title"] = "Sign out";
+    ViewData["Title"] = T["SignOut.Title"];
 }
-<h1>Sign out of @Branding.Name?</h1>
+<h1>@T["SignOut.Heading", Branding.Name]</h1>
 <form method="post" action="~/connect/endsession" asp-antiforgery="true">
     <partial name="_RequestParameters" model="Model.Parameters" />
-    <button type="submit" name="submit.signout" value="yes">Sign out</button>
+    <button type="submit" name="submit.signout" value="yes">@T["SignOut.Submit"]</button>
 </form>

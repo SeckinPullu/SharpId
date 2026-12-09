@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using SharpId.Api.Authentication;
 using SharpId.Api.Controllers.Admin;
+using SharpId.Api.Filters;
 using SharpId.Api.Hosting;
 using SharpId.Application;
 using SharpId.Application.Options;
@@ -43,6 +44,7 @@ internal static class HostingExtensions
             .AddValidatedOptions<TokenOptions>(builder.Configuration, TokenOptions.SectionName)
             .AddValidatedOptions<KeyOptions>(builder.Configuration, KeyOptions.SectionName)
             .AddValidatedOptions<BrandingOptions>(builder.Configuration, BrandingOptions.SectionName)
+            .AddValidatedOptions<LocalizationOptions>(builder.Configuration, LocalizationOptions.SectionName)
             .AddValidatedOptions<ProxyOptions>(builder.Configuration, ProxyOptions.SectionName)
             .AddValidatedOptions<BootstrapOptions>(builder.Configuration, BootstrapOptions.SectionName)
             .AddValidatedOptions<ApiDocsOptions>(builder.Configuration, ApiDocsOptions.SectionName)
@@ -58,6 +60,10 @@ internal static class HostingExtensions
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<EmailOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<LockoutOptions>>().Value);
 
+        // Its constructor reads the files, so a bad file stops startup before any hosted service starts.
+        builder.Services.AddSingleton<BrandingAssets>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<BrandingAssets>());
+
         builder.Services.AddSharpIdLogging(builder.Configuration);
         builder.Services.AddFieldEncryption();
         builder.Services.AddPasswordHashing();
@@ -72,6 +78,7 @@ internal static class HostingExtensions
         builder.Services.AddBootstrap();
         builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores(), Authentication.SessionCookie.LoginPath);
         builder.Services.AddClientCaching();
+        builder.Services.AddScopeCaching();
         builder.Services.AddBackgroundJobs();
         builder.Services.AddDataProtection().SetApplicationName(DataProtectionApplicationName).PersistKeysToSharpIdDatabase();
         builder.Services.AddHealthChecks().AddDatabaseCheck(ReadyTag).AddServerKeysCheck(ReadyTag);
@@ -81,12 +88,14 @@ internal static class HostingExtensions
         builder.Services.AddSingleton<ConfirmationTickets>();
         builder.Services.AddSingleton<MfaEnrollmentTickets>();
         builder.Services.AddSingleton<MfaChallengeCookie>();
+        builder.Services.AddUiLocalization();
         builder.Services.AddAntiforgery();
         builder.Services.AddOptions<AntiforgeryOptions>()
             .Configure<IOptions<ServerOptions>>((options, server) => ApplyCookiePolicy(options.Cookie, AntiforgeryCookie, server.Value));
         builder.Services.AddControllersWithViews(options =>
             {
                 options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+                options.Filters.Add(new UiLanguageHeadersFilter());
                 options.Conventions.Add(new AdminRoutePrefixConvention());
             })
             .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
@@ -110,6 +119,9 @@ internal static class HostingExtensions
         app.UseWhen(
             context => context.Request.Path.StartsWithSegments(AdminApiGate.ApiPath),
             api => api.UseExceptionHandler().UseStatusCodePages());
+
+        // Before the rate limiter, whose page for rejected forms is localized too.
+        app.UseUiLocalization();
         app.UseMiddleware<AdminApiGate>();
         app.UseStaticFiles();
 
@@ -118,6 +130,7 @@ internal static class HostingExtensions
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
+        app.MapBranding();
         app.MapApiDocs();
         app.Lifetime.ApplicationStarted.Register(() => WarnAboutLimitedSettings(app));
 

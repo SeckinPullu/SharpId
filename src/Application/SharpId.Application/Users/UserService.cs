@@ -49,7 +49,7 @@ public sealed class UserService(
 
         if (!validation.IsValid)
         {
-            return Result.Failure<AuthenticatedUser>(ToErrors(validation));
+            return Result.Failure<AuthenticatedUser>(Validation.ToErrors(validation));
         }
 
         if (await users.FindByEmailAsync(request.Email!, cancellationToken) is not null)
@@ -84,7 +84,7 @@ public sealed class UserService(
 
         if (!validation.IsValid)
         {
-            return Result.Failure<AuthenticatedUser>(ToErrors(validation));
+            return Result.Failure<AuthenticatedUser>(Validation.ToErrors(validation));
         }
 
         var user = await users.FindByEmailAsync(request.Email!, cancellationToken);
@@ -216,7 +216,4 @@ public sealed class UserService(
 
         return new(user.Id, user.SecurityStamp, mustConfirmEmail, MustChallengeMfa: !mustConfirmEmail && user.MfaEnabled);
     }
-
-    private static IEnumerable<Error> ToErrors(FluentValidation.Results.ValidationResult validation) =>
-        validation.Errors.Select(failure => new Error(failure.ErrorCode, failure.ErrorMessage, failure.PropertyName));
 }

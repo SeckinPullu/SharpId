@@ -1,18 +1,18 @@
 @model ConfirmEmailViewModel
 @{
-    ViewData["Title"] = "Confirm your email";
+    ViewData["Title"] = T["ConfirmEmail.Title"];
 }
 @if (Model.Confirmed)
 {
-    <h1>Your email is confirmed</h1>
-    <p><a asp-action="Login">Sign in to @Branding.Name</a></p>
+    <h1>@T["ConfirmEmail.Confirmed"]</h1>
+    <p><a asp-action="Login">@T["Login.Heading", Branding.Name]</a></p>
 }
 else
 {
-    <h1>Confirm your email</h1>
+    <h1>@T["ConfirmEmail.Title"]</h1>
     <form method="post" asp-action="ConfirmEmail">
         <div asp-validation-summary="All" class="errors"></div>
         <input type="hidden" asp-for="Token" />
-        <button type="submit">Confirm my email</button>
+        <button type="submit">@T["ConfirmEmail.Submit"]</button>
     </form>
 }

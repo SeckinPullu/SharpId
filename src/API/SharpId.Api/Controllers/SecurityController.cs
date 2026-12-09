@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Localization;
 using SharpId.Api.Authentication;
 using SharpId.Api.Hosting;
+using SharpId.Api.Localization;
 using SharpId.Api.Models;
 using SharpId.Application.Authorization;
 using SharpId.Application.Common;
@@ -13,7 +15,11 @@ namespace SharpId.Api.Controllers;
 /// <summary>Where a signed-in user turns MFA on and off and manages recovery codes.</summary>
 [Authorize]
 [Route("account/security")]
-public sealed class SecurityController(MfaService mfa, MfaEnrollmentTickets tickets, ILogger<SecurityController> logger) : Controller
+public sealed class SecurityController(
+    MfaService mfa,
+    MfaEnrollmentTickets tickets,
+    IStringLocalizer<UiText> text,
+    ILogger<SecurityController> logger) : Controller
 {
     private const string NoStore = "no-store";
 
@@ -51,7 +57,7 @@ public sealed class SecurityController(MfaService mfa, MfaEnrollmentTickets tick
         // The page was open too long to trust its secret, so the user starts again with a new one.
         if (tickets.Read(model.Ticket, session.UserId) is not { } secret)
         {
-            ModelState.AddModelError(string.Empty, "The setup expired. Scan the new QR code.");
+            ModelState.AddModelError(string.Empty, text["Security.SetupExpired"]);
 
             return await EnrollmentAsync(session, secret: null, ticket: null, cancellationToken);
         }
@@ -73,7 +79,7 @@ public sealed class SecurityController(MfaService mfa, MfaEnrollmentTickets tick
         await ResignAsync(session, result.Value.SecurityStamp);
         NoStoreResponse();
 
-        return View("RecoveryCodes", new RecoveryCodesViewModel { Heading = "Two-factor authentication is on", Codes = result.Value.RecoveryCodes });
+        return View("RecoveryCodes", new RecoveryCodesViewModel { Heading = text["Security.On"], Codes = result.Value.RecoveryCodes });
     }
 
     [HttpPost("disable")]
@@ -94,7 +100,7 @@ public sealed class SecurityController(MfaService mfa, MfaEnrollmentTickets tick
 
         await ResignAsync(session, result.Value.SecurityStamp);
 
-        return await IndexAsync(session with { SecurityStamp = result.Value.SecurityStamp }, "Two-factor authentication is off.", cancellationToken);
+        return await IndexAsync(session with { SecurityStamp = result.Value.SecurityStamp }, text["Security.TurnedOff"], cancellationToken);
     }
 
     [HttpPost("recovery-codes")]
@@ -115,7 +121,7 @@ public sealed class SecurityController(MfaService mfa, MfaEnrollmentTickets tick
 
         NoStoreResponse();
 
-        return View("RecoveryCodes", new RecoveryCodesViewModel { Heading = "New recovery codes", Codes = result.Value.Codes });
+        return View("RecoveryCodes", new RecoveryCodesViewModel { Heading = text["Security.NewCodes"], Codes = result.Value.Codes });
     }
 
     private async Task<IActionResult> IndexAsync(UserSession session, string? notice, CancellationToken cancellationToken)
@@ -181,7 +187,7 @@ public sealed class SecurityController(MfaService mfa, MfaEnrollmentTickets tick
     {
         foreach (var error in errors)
         {
-            ModelState.AddModelError(string.Empty, error.Message);
+            ModelState.AddModelError(string.Empty, text.ForError(error));
         }
     }
 }
