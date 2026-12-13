@@ -1,23 +1,23 @@
 @model ResendConfirmationViewModel
 @{
-    ViewData["Title"] = "Check your email";
+    ViewData["Title"] = T["CheckEmail.Title"];
 }
-<h1>Check your email</h1>
+<h1>@T["CheckEmail.Title"]</h1>
 @if (Model.TicketExpired)
 {
-    <p class="errors" role="alert">This page has expired. Sign in again to get a new link.</p>
+    <p class="errors" role="alert">@T["CheckEmail.Expired"]</p>
 }
 else
 {
     @if (Model.Resent)
     {
-        <p class="notice" role="status">If your email still needs confirming, a new link is on its way.</p>
+        <p class="notice" role="status">@T["CheckEmail.Resent"]</p>
     }
     else
     {
-        <p>We sent you a link to confirm your email address. Open it to finish creating your account.</p>
+        <p>@T["CheckEmail.Sent"]</p>
     }
-    <p class="hint">No email? Check your spam folder, or ask for the link again.</p>
+    <p class="hint">@T["CheckEmail.Hint"]</p>
     <partial name="_ResendConfirmation" model="Model" />
 }
-<p><a asp-action="Login">Back to sign in</a></p>
+<p><a asp-action="Login">@T["Common.BackToSignIn"]</a></p>

@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Common.Email" xml:space="preserve">
+    <value>Email</value>
+  </data>
+  <data name="Common.Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Common.ConfirmPassword" xml:space="preserve">
+    <value>Confirm password</value>
+  </data>
+  <data name="Common.PasswordHint" xml:space="preserve">
+    <value>{0} to {1} characters with an uppercase letter, a lowercase letter, a digit and a special character.</value>
+  </data>
+  <data name="Common.Code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="Common.BackToSignIn" xml:space="preserve">
+    <value>Back to sign in</value>
+  </data>
+  <data name="Common.Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Common.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Login.Title" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Login.Heading" xml:space="preserve">
+    <value>Sign in to {0}</value>
+  </data>
+  <data name="Login.PasswordReset" xml:space="preserve">
+    <value>Your password has been changed. Sign in with your new password.</value>
+  </data>
+  <data name="Login.SignInAgain" xml:space="preserve">
+    <value>Sign in again.</value>
+  </data>
+  <data name="Login.Submit" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Login.NoAccount" xml:space="preserve">
+    <value>No account yet?</value>
+  </data>
+  <data name="Login.CreateAccount" xml:space="preserve">
+    <value>Create one</value>
+  </data>
+  <data name="Mfa.Title" xml:space="preserve">
+    <value>Two-factor authentication</value>
+  </data>
+  <data name="Mfa.Instructions" xml:space="preserve">
+    <value>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</value>
+  </data>
+  <data name="Mfa.Verify" xml:space="preserve">
+    <value>Verify</value>
+  </data>
+  <data name="Register.Title" xml:space="preserve">
+    <value>Create an account</value>
+  </data>
+  <data name="Register.Submit" xml:space="preserve">
+    <value>Create account</value>
+  </data>
+  <data name="Register.AlreadyRegistered" xml:space="preserve">
+    <value>Already registered?</value>
+  </data>
+  <data name="Register.SignIn" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Register.EmailAvailable" xml:space="preserve">
+    <value>Email is available</value>
+  </data>
+  <data name="Register.EmailUnavailable" xml:space="preserve">
+    <value>Email is invalid or already registered</value>
+  </data>
+  <data name="CheckEmail.Title" xml:space="preserve">
+    <value>Check your email</value>
+  </data>
+  <data name="CheckEmail.Expired" xml:space="preserve">
+    <value>This page has expired. Sign in again to get a new link.</value>
+  </data>
+  <data name="CheckEmail.Resent" xml:space="preserve">
+    <value>If your email still needs confirming, a new link is on its way.</value>
+  </data>
+  <data name="CheckEmail.Sent" xml:space="preserve">
+    <value>We sent you a link to confirm your email address. Open it to finish creating your account.</value>
+  </data>
+  <data name="CheckEmail.Hint" xml:space="preserve">
+    <value>No email? Check your spam folder, or ask for the link again.</value>
+  </data>
+  <data name="CheckEmail.Resend" xml:space="preserve">
+    <value>Send the link again</value>
+  </data>
+  <data name="ConfirmEmail.Title" xml:space="preserve">
+    <value>Confirm your email</value>
+  </data>
+  <data name="ConfirmEmail.Confirmed" xml:space="preserve">
+    <value>Your email is confirmed</value>
+  </data>
+  <data name="ConfirmEmail.Submit" xml:space="preserve">
+    <value>Confirm my email</value>
+  </data>
+  <data name="ConfirmEmailRequired.Text" xml:space="preserve">
+    <value>Confirm your email address before you sign in to {0}. Open the link we sent you, or ask for a new one.</value>
+  </data>
+  <data name="ForgotPassword.Title" xml:space="preserve">
+    <value>Forgot your password</value>
+  </data>
+  <data name="ForgotPassword.Heading" xml:space="preserve">
+    <value>Forgot your password?</value>
+  </data>
+  <data name="ForgotPassword.Sent" xml:space="preserve">
+    <value>If an account uses that email, we sent it a link to choose a new password.</value>
+  </data>
+  <data name="ForgotPassword.Instructions" xml:space="preserve">
+    <value>Enter your email and we will send you a link to choose a new password.</value>
+  </data>
+  <data name="ForgotPassword.Submit" xml:space="preserve">
+    <value>Send the link</value>
+  </data>
+  <data name="ResetPassword.Title" xml:space="preserve">
+    <value>Choose a new password</value>
+  </data>
+  <data name="ResetPassword.NewPassword" xml:space="preserve">
+    <value>New password</value>
+  </data>
+  <data name="ResetPassword.Submit" xml:space="preserve">
+    <value>Change password</value>
+  </data>
+  <data name="ResetPassword.NewLink" xml:space="preserve">
+    <value>Ask for a new link</value>
+  </data>
+  <data name="Consent.Title" xml:space="preserve">
+    <value>Allow access</value>
+  </data>
+  <data name="Consent.Heading" xml:space="preserve">
+    <value>Allow {0} to sign you in with {1}?</value>
+  </data>
+  <data name="Consent.AskingFor" xml:space="preserve">
+    <value>{0} is asking for:</value>
+  </data>
+  <data name="Consent.Allow" xml:space="preserve">
+    <value>Allow</value>
+  </data>
+  <data name="Consent.Deny" xml:space="preserve">
+    <value>Deny</value>
+  </data>
+  <data name="Scope.openid" xml:space="preserve">
+    <value>Know who you are when you sign in</value>
+  </data>
+  <data name="Scope.profile" xml:space="preserve">
+    <value>Your first and last name</value>
+  </data>
+  <data name="Scope.email" xml:space="preserve">
+    <value>Your email address</value>
+  </data>
+  <data name="Scope.phone" xml:space="preserve">
+    <value>Your phone number</value>
+  </data>
+  <data name="Scope.offline_access" xml:space="preserve">
+    <value>Stay connected while you are away</value>
+  </data>
+  <data name="SignOut.Title" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="SignOut.Heading" xml:space="preserve">
+    <value>Sign out of {0}?</value>
+  </data>
+  <data name="SignOut.Submit" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Home.Title" xml:space="preserve">
+    <value>Signed in</value>
+  </data>
+  <data name="Home.Heading" xml:space="preserve">
+    <value>You are signed in</value>
+  </data>
+  <data name="Security.Title" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="Security.On" xml:space="preserve">
+    <value>Two-factor authentication is on</value>
+  </data>
+  <data name="Security.Off" xml:space="preserve">
+    <value>Two-factor authentication is off</value>
+  </data>
+  <data name="Security.TurnedOff" xml:space="preserve">
+    <value>Two-factor authentication is off.</value>
+  </data>
+  <data name="Security.CodesLeft.One" xml:space="preserve">
+    <value>You have {0} recovery code left.</value>
+  </data>
+  <data name="Security.CodesLeft.Other" xml:space="preserve">
+    <value>You have {0} recovery codes left.</value>
+  </data>
+  <data name="Security.CodesLow" xml:space="preserve">
+    <value>You are running out of recovery codes. Generate new ones.</value>
+  </data>
+  <data name="Security.NewCodes" xml:space="preserve">
+    <value>New recovery codes</value>
+  </data>
+  <data name="Security.NewCodesInstructions" xml:space="preserve">
+    <value>This replaces all your recovery codes. Enter your password and a code from your authenticator app or a recovery code.</value>
+  </data>
+  <data name="Security.Generate" xml:space="preserve">
+    <value>Generate new recovery codes</value>
+  </data>
+  <data name="Security.TurnOffHeading" xml:space="preserve">
+    <value>Turn off</value>
+  </data>
+  <data name="Security.TurnOffInstructions" xml:space="preserve">
+    <value>Enter your password and a code from your authenticator app or a recovery code.</value>
+  </data>
+  <data name="Security.TurnOff" xml:space="preserve">
+    <value>Turn off two-factor authentication</value>
+  </data>
+  <data name="Security.OffInstructions" xml:space="preserve">
+    <value>Ask for a code from an authenticator app each time you sign in.</value>
+  </data>
+  <data name="Security.TurnOn" xml:space="preserve">
+    <value>Turn on two-factor authentication</value>
+  </data>
+  <data name="Security.SetupExpired" xml:space="preserve">
+    <value>The setup expired. Scan the new QR code.</value>
+  </data>
+  <data name="Enable.Instructions" xml:space="preserve">
+    <value>Scan this QR code with an authenticator app, or enter the secret by hand.</value>
+  </data>
+  <data name="Enable.QrLabel" xml:space="preserve">
+    <value>QR code for your authenticator app</value>
+  </data>
+  <data name="Enable.Secret" xml:space="preserve">
+    <value>Secret</value>
+  </data>
+  <data name="Enable.Code" xml:space="preserve">
+    <value>Code from the app</value>
+  </data>
+  <data name="Enable.Submit" xml:space="preserve">
+    <value>Turn on</value>
+  </data>
+  <data name="RecoveryCodes.Title" xml:space="preserve">
+    <value>Recovery codes</value>
+  </data>
+  <data name="RecoveryCodes.Instructions" xml:space="preserve">
+    <value>Save these recovery codes somewhere safe. Each one works once when you cannot use your authenticator, and they are shown only now.</value>
+  </data>
+  <data name="TooManyAttempts.Title" xml:space="preserve">
+    <value>Too many attempts</value>
+  </data>
+  <data name="TooManyAttempts.Text" xml:space="preserve">
+    <value>Too many attempts. Try again in a minute.</value>
+  </data>
+  <data name="Error.user.not_found" xml:space="preserve">
+    <value>The user does not exist.</value>
+  </data>
+  <data name="Error.user.invalid_credentials" xml:space="preserve">
+    <value>Invalid email or password.</value>
+  </data>
+  <data name="Error.user.email_taken" xml:space="preserve">
+    <value>This email is already registered.</value>
+  </data>
+  <data name="Error.user.registration_disabled" xml:space="preserve">
+    <value>Registration is disabled.</value>
+  </data>
+  <data name="Error.user.invalid_link" xml:space="preserve">
+    <value>This link is invalid or has expired.</value>
+  </data>
+  <data name="Error.user.email_disabled" xml:space="preserve">
+    <value>Email delivery is off, so no email can be sent.</value>
+  </data>
+  <data name="Error.user.inactive" xml:space="preserve">
+    <value>The user is inactive, so no link can be sent.</value>
+  </data>
+  <data name="Error.user.email_confirmed" xml:space="preserve">
+    <value>The email is already confirmed.</value>
+  </data>
+  <data name="Error.email.required" xml:space="preserve">
+    <value>Enter an email address.</value>
+  </data>
+  <data name="Error.email.too_long" xml:space="preserve">
+    <value>Email must be at most {0} characters long.</value>
+  </data>
+  <data name="Error.email.invalid" xml:space="preserve">
+    <value>Enter a valid email address.</value>
+  </data>
+  <data name="Error.password.required" xml:space="preserve">
+    <value>Enter a password.</value>
+  </data>
+  <data name="Error.password.length" xml:space="preserve">
+    <value>Password must be {0} to {1} characters long.</value>
+  </data>
+  <data name="Error.password.uppercase" xml:space="preserve">
+    <value>Password must contain an uppercase letter.</value>
+  </data>
+  <data name="Error.password.lowercase" xml:space="preserve">
+    <value>Password must contain a lowercase letter.</value>
+  </data>
+  <data name="Error.password.digit" xml:space="preserve">
+    <value>Password must contain a digit.</value>
+  </data>
+  <data name="Error.password.special" xml:space="preserve">
+    <value>Password must contain a special character.</value>
+  </data>
+  <data name="Error.password.mismatch" xml:space="preserve">
+    <value>Passwords do not match.</value>
+  </data>
+  <data name="Error.profile.first_name.too_long" xml:space="preserve">
+    <value>First name is at most {0} characters long.</value>
+  </data>
+  <data name="Error.profile.first_name.control_characters" xml:space="preserve">
+    <value>First name must not contain control characters.</value>
+  </data>
+  <data name="Error.profile.last_name.too_long" xml:space="preserve">
+    <value>Last name is at most {0} characters long.</value>
+  </data>
+  <data name="Error.profile.last_name.control_characters" xml:space="preserve">
+    <value>Last name must not contain control characters.</value>
+  </data>
+  <data name="Error.profile.phone.invalid" xml:space="preserve">
+    <value>Enter the phone number in international form, such as +905551234567.</value>
+  </data>
+  <data name="Error.mfa.sign_in_again" xml:space="preserve">
+    <value>Sign in again.</value>
+  </data>
+  <data name="Error.mfa.invalid_code" xml:space="preserve">
+    <value>Invalid code.</value>
+  </data>
+  <data name="Error.mfa.invalid_password" xml:space="preserve">
+    <value>Invalid password.</value>
+  </data>
+  <data name="Error.mfa.too_many_attempts" xml:space="preserve">
+    <value>Too many attempts. Try again later.</value>
+  </data>
+  <data name="Error.mfa.already_enabled" xml:space="preserve">
+    <value>Two-factor authentication is already on.</value>
+  </data>
+  <data name="Error.mfa.not_enabled" xml:space="preserve">
+    <value>Two-factor authentication is off.</value>
+  </data>
+  <data name="Error.mfa.conflict" xml:space="preserve">
+    <value>The account changed while saving. Try again.</value>
+  </data>
+  <data name="ModelBinding.MissingBindRequiredValue" xml:space="preserve">
+    <value>A value for the '{0}' parameter or property was not provided.</value>
+  </data>
+  <data name="ModelBinding.MissingKeyOrValue" xml:space="preserve">
+    <value>A value is required.</value>
+  </data>
+  <data name="ModelBinding.MissingRequestBodyRequiredValue" xml:space="preserve">
+    <value>A non-empty request body is required.</value>
+  </data>
+  <data name="ModelBinding.ValueMustNotBeNull" xml:space="preserve">
+    <value>The value '{0}' is invalid.</value>
+  </data>
+  <data name="ModelBinding.AttemptedValueIsInvalid" xml:space="preserve">
+    <value>The value '{0}' is not valid for {1}.</value>
+  </data>
+  <data name="ModelBinding.NonPropertyAttemptedValueIsInvalid" xml:space="preserve">
+    <value>The value '{0}' is not valid.</value>
+  </data>
+  <data name="ModelBinding.UnknownValueIsInvalid" xml:space="preserve">
+    <value>The supplied value is invalid for {0}.</value>
+  </data>
+  <data name="ModelBinding.NonPropertyUnknownValueIsInvalid" xml:space="preserve">
+    <value>The supplied value is invalid.</value>
+  </data>
+  <data name="ModelBinding.ValueIsInvalid" xml:space="preserve">
+    <value>The value '{0}' is invalid.</value>
+  </data>
+  <data name="ModelBinding.ValueMustBeANumber" xml:space="preserve">
+    <value>The field {0} must be a number.</value>
+  </data>
+  <data name="ModelBinding.NonPropertyValueMustBeANumber" xml:space="preserve">
+    <value>The field must be a number.</value>
+  </data>
+</root>

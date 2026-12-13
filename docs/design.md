@@ -59,7 +59,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
 - Every write goes through tracked entities and `IUnitOfWork`, without `ExecuteUpdate`, `ExecuteDelete` or raw SQL outside migrations. Concurrent writers are settled by unique constraints or concurrency tokens, which `IUnitOfWork` reports as `UniqueConstraintViolationException` and `ConcurrencyConflictException`. OpenIddict's stores manage their own writes ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 - Repository contracts and `IUnitOfWork` live in `SharpId.Application.Abstractions.Persistence`.
-- Clients, scopes and consents live in OpenIddict's stores, which Application reaches through `IClientDirectory`, `IClientRegistry`, `IScopeRegistry` and `IConsentStore` in `SharpId.Application.Abstractions.Authorization` ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
+- Clients, scopes and consents live in OpenIddict's stores, which Application reaches through `IClientDirectory`, `IClientRegistry`, `IScopeDirectory`, `IScopeRegistry` and `IConsentStore` in `SharpId.Application.Abstractions.Authorization` ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 - Controllers exchange DTOs with Application services and never touch Domain entities.
 - `SharpId.Application` references only Domain, Mapster, FluentValidation and the DI and logging abstractions.
 
@@ -105,7 +105,12 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 ## Login UI
 
 - MVC controllers and Razor views in `SharpId.Api`, with the product name, logo and colors set by configuration. `Branding__Name` names the product on every page and defaults to `SharpId`.
-- `.resx` localization with English as default and Turkish included, selected by `Accept-Language`.
+- `.resx` localization in English and Turkish through one shared `UiText` resource, covering the views, the form errors, `register.js` (through `data-*` attributes) and the rate limit page. The culture comes from `Accept-Language` alone, with parent cultures as fallback (`tr-TR` reads `tr`); there is no switcher, cookie or `ui_locales`. `Localization__DefaultCulture` (`en` or `tr`, default `en`) serves browsers that match neither, and any other value stops startup.
+- Pages carry `lang`, `Content-Language` and `Vary: Accept-Language`.
+- Errors keep their `code` and English `message`; an optional key and arguments name the UI text where several messages share a code, such as the password rules. The Admin API, its model binding messages included, and OpenID Connect `error` and `error_description` stay English, and Admin API requests run in `Localization__DefaultCulture`.
+- `Branding__LogoPath` and `Branding__FaviconPath` name `.svg`, `.png`, `.webp` or `.ico` files of at most 512 KB, read at startup; a missing, unreadable or larger file stops startup with an error naming the setting. They are served at `/branding/logo` and `/branding/favicon`, 404 when unset, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff`, and an ETag of the content hash. Pages link them as `?v=<hash>`, which is cached for a year; any other URL is revalidated with `no-cache`. The logo sits above the heading with `Branding__Name` as its `alt`. There is no default logo or favicon.
+- `Branding__AccentColor` and `Branding__AccentColorDark` (`#rrggbb`, the dark one defaulting to the light one) replace the accent of the light and dark color schemes. An accent with a contrast below 4.5:1 against its page background (`#ffffff` light, `#14171c` dark) logs a warning at startup.
+- The consent page shows a stored scope's `displayName`, or its name when empty, with its `description` below; the OpenID Connect scopes take their text from `UiText`.
 - Antiforgery on every form and on the UI's JSON helpers.
 - Signed-in users reach `/account/security`, linked from the home page, to turn MFA on and off and to manage recovery codes ([Multi-factor authentication](#multi-factor-authentication)). It offers no password change or profile editing.
 - Login errors keep account existence hidden. Registration tells whether an email is taken ([ADR-0005](adr/0005-registration-reveals-taken-emails.md)).
@@ -184,9 +189,9 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 
 - `ICacheService` in `SharpId.Application.Abstractions.Caching`, implemented in `SharpId.Infrastructure.Caching` over `IDistributedCache` rather than `HybridCache` ([ADR-0006](adr/0006-cache-only-sharpids-client-reads.md)). Only that namespace reaches the distributed cache.
 - `Cache__Provider=Memory|Redis`, default `Memory`. `Cache__ConnectionString` is required for Redis, `Cache__InstanceName` prefixes Redis keys and defaults to `sharpid:`, and `Cache__EntryLifetime` defaults to 5 minutes, from 10 seconds to 1 hour. Startup fails on invalid values, and a malformed connection string stops startup with an error that does not repeat its contents.
-- The cache holds the clients the authorize endpoint reads through `IClientDirectory`. Decorators in Infrastructure cache the reads and remove the entry after every write through `IClientRegistry`, bootstrap included. Unknown clients are not cached. Scopes are not cached, since no request path reads them, and OpenIddict's stores keep reading the database on every request.
-- Keys are `{InstanceName}v1:client:{clientId}` with System.Text.Json values. The version changes with a cached shape, so replicas of different versions never read each other's entries. An unreadable entry counts as a miss.
-- Entries expire after `Cache__EntryLifetime`. With `Memory` and several replicas, another replica can serve a changed client's display name and consent type for up to that long, while OpenIddict still checks the client, its redirect URIs and permissions against the database. With either provider, a read that began before a write can store the old client after the write removed it, which then lives out its lifetime.
+- The cache holds the clients the authorize endpoint reads through `IClientDirectory` and the scopes the consent page reads through `IScopeDirectory`. Decorators in Infrastructure cache those reads and remove the entry after every write through `IClientRegistry` or `IScopeRegistry`, bootstrap included. Admin API reads through the registries, unknown clients and scopes, and OpenIddict's stores keep reading the database on every request.
+- Keys are `{InstanceName}v1:client:{clientId}` and `{InstanceName}v1:scope:{name}` with System.Text.Json values. The version changes with a cached shape, so replicas of different versions never read each other's entries. An unreadable entry counts as a miss.
+- Entries expire after `Cache__EntryLifetime`. With `Memory` and several replicas, another replica can serve a changed client's display name and consent type, or a changed scope's display name and description, for up to that long, while OpenIddict still checks the client, its redirect URIs and permissions against the database. With either provider, a read that began before a write can store the old client after the write removed it, which then lives out its lifetime.
 - A failing cache never fails a request: reads fall back to the database and failures are logged as warnings. `/health/ready` ignores the cache. Redis connects with `abortConnect=false`, `asyncTimeout=500` and a fail-fast backlog, so the server starts and answers while Redis is down; the same keys in the connection string win. Only the first connection attempt waits, for the connect timeout of 5 seconds by default; afterwards commands fail at once while Redis stays away.
 - Personal data, secrets and their hashes, tokens and security state such as token revocation and lockout counters never enter the cache, so its values are not encrypted.
 
@@ -294,7 +299,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 ### Delivery
 
 - Emails wait in an in-process queue, a `Channel` that a `BackgroundService` reads, and MailKit sends each over a connection of its own ([ADR-0007](adr/0007-in-process-email-queue.md)). A failure is logged as a warning without a retry, and emails still queued when the process stops are lost. The queue holds 10,000 emails; when it is full a new email is dropped with a warning naming the user ID, and the request answers as usual.
-- Templates are English plain text and HTML with `Branding__Name` in the subject, written in Infrastructure; Slice 11 localizes them.
+- Templates are plain text and HTML with `Branding__Name` in the subject, written in Infrastructure from the `EmailText` resource in English or Turkish. The email takes the UI culture of the request that asked for it, so emails the Admin API sends use `Localization__DefaultCulture`, and an unsupported culture falls back to it. The background sender reads the texts for that culture explicitly.
 - Logs name the user by ID and never contain addresses, tokens or links. A failed delivery logs the error type only, since server replies can repeat the address.
 
 ## Abuse protection
@@ -320,7 +325,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - `Token`, 120 requests a minute by default: `/connect/token`, counted before OpenIddict rejects a request.
 - GET pages, authorize, `userinfo`, end session and the Admin API are not limited.
 - `RateLimiting__Enabled` defaults to on. `RateLimiting__Account__PermitLimit`, `__Account__Window`, `__Token__PermitLimit` and `__Token__Window` set the policies, from 1 to 10,000 requests and from 1 second to 1 hour. Startup fails outside these ranges.
-- A rejected request gets 429 with `Retry-After` set to the policy's window, since the sliding window limiter gives no earlier time. The forms get a plain page saying "Too many attempts. Try again in a minute.", in English until Slice 11; `/account/validate-email` and `/connect/token` get an empty body.
+- A rejected request gets 429 with `Retry-After` set to the policy's window, since the sliding window limiter gives no earlier time. The forms get a plain page saying "Too many attempts. Try again in a minute.", localized and branded like the other pages; `/account/validate-email` and `/connect/token` get an empty body.
 - Rejections are logged at `Information` with the policy and the path, never the IP.
 
 ## Logging

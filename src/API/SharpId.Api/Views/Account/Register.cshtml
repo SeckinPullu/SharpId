@@ -1,27 +1,30 @@
+@using SharpId.Application.Users
 @model RegisterViewModel
 @{
-    ViewData["Title"] = "Create an account";
+    ViewData["Title"] = T["Register.Title"];
 }
-<h1>Create an account</h1>
-<form method="post" asp-action="Register" data-validate-email-url="@Url.Action("ValidateEmail")">
+<h1>@T["Register.Title"]</h1>
+<form method="post" asp-action="Register" data-validate-email-url="@Url.Action("ValidateEmail")"
+      data-text-available="@T["Register.EmailAvailable"]" data-text-unavailable="@T["Register.EmailUnavailable"]"
+      data-text-mismatch="@T["Error." + UserErrors.Keys.PasswordMismatch]">
     <div asp-validation-summary="ModelOnly" class="errors"></div>
     <input type="hidden" asp-for="ReturnUrl" />
-    <label asp-for="Email">Email</label>
+    <label asp-for="Email">@T["Common.Email"]</label>
     <div class="with-status">
         <input asp-for="Email" type="email" autocomplete="email" required />
         <span id="email-status" role="status" aria-live="polite"></span>
     </div>
     <span asp-validation-for="Email" class="field-error"></span>
-    <label asp-for="Password">Password</label>
+    <label asp-for="Password">@T["Common.Password"]</label>
     <input asp-for="Password" type="password" autocomplete="new-password" required />
-    <p class="hint">8 to 128 characters with an uppercase letter, a lowercase letter, a digit and a special character.</p>
+    <p class="hint">@T["Common.PasswordHint", PasswordPolicy.MinLength, PasswordPolicy.MaxLength]</p>
     <span asp-validation-for="Password" class="field-error"></span>
-    <label asp-for="ConfirmPassword">Confirm password</label>
+    <label asp-for="ConfirmPassword">@T["Common.ConfirmPassword"]</label>
     <input asp-for="ConfirmPassword" type="password" autocomplete="new-password" required />
     <span asp-validation-for="ConfirmPassword" class="field-error"></span>
-    <button type="submit">Create account</button>
+    <button type="submit">@T["Register.Submit"]</button>
 </form>
-<p>Already registered? <a asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">Sign in</a></p>
+<p>@T["Register.AlreadyRegistered"] <a asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">@T["Register.SignIn"]</a></p>
 @section Scripts {
     <script src="~/js/register.js" asp-append-version="true" defer></script>
 }

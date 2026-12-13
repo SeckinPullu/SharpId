@@ -1,17 +1,30 @@
 @model ConsentViewModel
 @{
-    ViewData["Title"] = "Allow access";
+    ViewData["Title"] = T["Consent.Title"];
 }
-<h1>Allow @Model.ClientName to sign you in with @Branding.Name?</h1>
-<p>@Model.ClientName is asking for:</p>
+<h1>@T["Consent.Heading", Model.ClientName, Branding.Name]</h1>
+<p>@T["Consent.AskingFor", Model.ClientName]</p>
 <ul class="scopes">
     @foreach (var scope in Model.Scopes)
     {
-        <li>@scope.Description</li>
+        @if (scope.Standard)
+        {
+            <li>@T["Scope." + scope.Name]</li>
+        }
+        else
+        {
+            <li>
+                @(string.IsNullOrWhiteSpace(scope.DisplayName) ? scope.Name : scope.DisplayName)
+                @if (!string.IsNullOrWhiteSpace(scope.Description))
+                {
+                    <span class="hint">@scope.Description</span>
+                }
+            </li>
+        }
     }
 </ul>
 <form method="post" action="~/connect/authorize" asp-antiforgery="true">
     <partial name="_RequestParameters" model="Model.Parameters" />
-    <button type="submit" name="submit.accept" value="yes">Allow</button>
-    <button type="submit" name="submit.deny" value="yes" class="secondary">Deny</button>
+    <button type="submit" name="submit.accept" value="yes">@T["Consent.Allow"]</button>
+    <button type="submit" name="submit.deny" value="yes" class="secondary">@T["Consent.Deny"]</button>
 </form>

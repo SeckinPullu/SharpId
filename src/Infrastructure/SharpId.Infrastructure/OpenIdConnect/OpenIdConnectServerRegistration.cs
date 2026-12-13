@@ -80,6 +80,7 @@ public static class OpenIdConnectServerRegistration
         services.AddScoped<IUserGrantStore, OpenIddictUserGrantStore>();
         services.AddScoped<IClientRegistry, OpenIddictClientRegistry>();
         services.AddScoped<IScopeRegistry, OpenIddictScopeRegistry>();
+        services.AddScoped<IScopeDirectory, OpenIddictScopeDirectory>();
 
         return services;
     }

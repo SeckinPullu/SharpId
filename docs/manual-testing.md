@@ -180,7 +180,7 @@ Needs an authenticator app, or any TOTP tool that takes the secret in base32.
 
 ### Cache
 
-The server caches the clients it reads on authorize requests in Redis.
+The server caches the clients it reads on authorize requests, and the scopes the consent page shows, in Redis.
 
 1. After a `login`, the web client's entry is in Redis:
 
@@ -188,13 +188,60 @@ The server caches the clients it reads on authorize requests in Redis.
    docker compose -f docker-compose.dev.yml exec redis redis-cli --scan --pattern 'sharpid:*'
    ```
 
-   It lists `sharpid:v1:client:sharpid-web`.
-2. Changing or deleting the client through the Admin API removes the entry, and the next `login` stores it again.
+   It lists `sharpid:v1:client:sharpid-web`. After `login --scope "openid orders.read" --prompt consent` it lists `sharpid:v1:scope:orders.read` too; the OpenID Connect scopes are never cached.
+2. Changing or deleting the client or the scope through the Admin API removes its entry, and the next `login` stores it again.
 3. Stop Redis with `docker compose -f docker-compose.dev.yml stop redis`: `login` still works, and the server logs `Reading cache entry v1:client:sharpid-web failed` as a warning. `docker compose -f docker-compose.dev.yml start redis` brings the cache back.
 
 ### Logout
 
 `logout` shows the sign-out page; after **Sign out** the browser returns to `http://localhost:5555/signed-out` and the terminal prints the echoed `state`.
+
+### Language
+
+1. Set the browser's preferred language to Turkish (in Chrome: Settings, Languages, move Turkish to the top) and run `login`. The login, consent, security and sign-out pages are in Turkish, with the formal "siz" address. The brand and client names appear without Turkish case suffixes.
+2. On the register page, type a short password and a different confirmation: the live hints and the errors after submitting are in Turkish. A wrong password on the login page says "E-posta adresi ya da parola hatalı."
+3. Register a new user and ask for a password reset: both emails in Mailpit are in Turkish, with Turkish lifetimes such as "1 saat".
+4. Switch the browser back to English: the same pages and new emails are in English. A language other than English or Turkish gets `Localization__DefaultCulture`, `en` unless set.
+5. The headers show the culture:
+
+   ```bash
+   curl -si -H "Accept-Language: tr-TR,tr;q=0.9" http://localhost:8080/account/login | grep -i "^content-language\|^vary\|<html"
+   ```
+
+   It prints `Content-Language: tr`, a `Vary` that includes `Accept-Language` and `<html lang="tr">`.
+6. The Admin API stays English whatever the caller sends: `curl -s -H "Accept-Language: tr" -H "Authorization: Bearer <admin token>" "http://localhost:8080/api/v1/users?limit=abc"` answers "The value 'abc' is not valid.".
+
+### Branding
+
+1. Put a logo and a favicon next to the compose file and start the server with them and two accent colors:
+
+   ```bash
+   mkdir -p branding && cp /path/to/logo.svg branding/logo.svg && cp /path/to/favicon.png branding/favicon.png
+   cat > docker-compose.branding.yml <<'YAML'
+   services:
+     sharpid:
+       volumes:
+         - ./branding:/branding:ro
+       environment:
+         Branding__Name: Acme ID
+         Branding__LogoPath: /branding/logo.svg
+         Branding__FaviconPath: /branding/favicon.png
+         Branding__AccentColor: "#b0004a"
+         Branding__AccentColorDark: "#ff8fb8"
+   YAML
+   docker compose -f docker-compose.dev.yml -f docker-compose.branding.yml --profile app up -d sharpid
+   ```
+
+2. The login page shows the logo above the heading, at most 3rem high, and the tab shows the favicon. Links and buttons use `#b0004a`, and `#ff8fb8` when the system is in dark mode. Without `Branding__AccentColorDark` dark mode uses the light accent.
+3. The files are served at `/branding/logo` and `/branding/favicon` with their security and cache headers, and a repeat with the ETag answers 304:
+
+   ```bash
+   curl -si http://localhost:8080/branding/logo | grep -i "^HTTP\|^content-type\|^content-security-policy\|^x-content-type-options\|^cache-control\|^etag"
+   curl -si -H 'If-None-Match: "<etag>"' http://localhost:8080/branding/logo | head -1
+   ```
+
+4. Set `Branding__AccentColor: "#ffff00"` and restart: the log warns that `Branding:AccentColor` has too little contrast against the light background. A logo path that does not exist, a file over 512 KB or a color such as `red` stops startup with an error naming the setting.
+5. Remove `docker-compose.branding.yml` and the `branding` folder and restart without the override: the pages have no logo or favicon, and `/branding/logo` answers 404.
 
 ### Data in the database
 

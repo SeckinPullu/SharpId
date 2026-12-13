@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -67,7 +68,7 @@ public sealed class UserServiceTests
         Received.InOrder(() =>
         {
             _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
-            _sender.SendAsync(new AccountEmail(UserTokenPurpose.EmailConfirmation, added.Id, Email, "token-1"), Arg.Any<CancellationToken>());
+            _sender.SendAsync(new AccountEmail(UserTokenPurpose.EmailConfirmation, added.Id, Email, "token-1", CultureInfo.CurrentUICulture.Name), Arg.Any<CancellationToken>());
         });
     }
 

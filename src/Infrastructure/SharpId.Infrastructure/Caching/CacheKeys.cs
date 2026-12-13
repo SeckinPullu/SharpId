@@ -4,4 +4,6 @@ namespace SharpId.Infrastructure.Caching;
 internal static class CacheKeys
 {
     public static string Client(string clientId) => "client:" + clientId;
+
+    public static string Scope(string name) => "scope:" + name;
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentValidation;
 using Microsoft.Extensions.Logging;
 using SharpId.Application.Abstractions.Authorization;
@@ -240,7 +241,8 @@ public sealed class AccountEmailService(
         var lifetime = purpose == UserTokenPurpose.EmailConfirmation ? options.ConfirmationTokenLifetime : options.PasswordResetTokenLifetime;
         user.IssueToken(purpose, token.Hash, timeProvider.GetUtcNow(), lifetime);
 
-        return new AccountEmail(purpose, user.Id, user.Email, token.Token);
+        // Captured here, on the request, since the email is written later on a background thread.
+        return new AccountEmail(purpose, user.Id, user.Email, token.Token, CultureInfo.CurrentUICulture.Name);
     }
 
     private async Task<TokenHolder?> FindTokenHolderAsync(string? token, CancellationToken cancellationToken)

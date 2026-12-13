@@ -111,6 +111,17 @@ button.secondary {
   padding-left: 1.25rem;
 }
 
+.scopes .hint {
+  display: block;
+}
+
+.logo {
+  display: block;
+  max-height: 3rem;
+  max-width: 100%;
+  margin-bottom: 1rem;
+}
+
 .notice {
   color: var(--success);
 }

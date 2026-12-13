@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -47,7 +48,7 @@ public sealed class AccountEmailServiceTests
         Received.InOrder(() =>
         {
             _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
-            _sender.SendAsync(new AccountEmail(UserTokenPurpose.EmailConfirmation, user.Id, Email, "token-1"), Arg.Any<CancellationToken>());
+            _sender.SendAsync(new AccountEmail(UserTokenPurpose.EmailConfirmation, user.Id, Email, "token-1", CultureInfo.CurrentUICulture.Name), Arg.Any<CancellationToken>());
         });
     }
 
@@ -129,7 +130,7 @@ public sealed class AccountEmailServiceTests
 
         Assert.Equal(_clock.Now + _options.PasswordResetTokenLifetime, Assert.Single(user.Tokens).ExpiresAt);
         await _sender.Received(1).SendAsync(
-            new AccountEmail(UserTokenPurpose.PasswordReset, user.Id, Email, "token-1"), Arg.Any<CancellationToken>());
+            new AccountEmail(UserTokenPurpose.PasswordReset, user.Id, Email, "token-1", CultureInfo.CurrentUICulture.Name), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -386,9 +387,28 @@ public sealed class AccountEmailServiceTests
     }
 
     [Fact]
+    public async Task An_email_is_written_in_the_current_ui_culture()
+    {
+        var user = Stored();
+        var original = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("tr-TR");
+
+        try
+        {
+            await Service().SendPasswordResetAsync(user.Id, Cancellation);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = original;
+        }
+
+        await _sender.Received(1).SendAsync(Arg.Is<AccountEmail>(email => email.Culture == "tr-TR"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void An_email_keeps_its_address_and_token_out_of_its_text_form()
     {
-        var text = new AccountEmail(UserTokenPurpose.PasswordReset, Guid.NewGuid(), Email, "secret-token").ToString();
+        var text = new AccountEmail(UserTokenPurpose.PasswordReset, Guid.NewGuid(), Email, "secret-token", "en").ToString();
 
         Assert.DoesNotContain(Email, text, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-token", text, StringComparison.Ordinal);

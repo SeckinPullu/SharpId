@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Confirmation.Subject" xml:space="preserve">
+    <value>E-posta adresinizi doğrulayın · {0}</value>
+  </data>
+  <data name="Confirmation.Intro" xml:space="preserve">
+    <value>Bu bağlantıyı açarak {0} hesabınızın e-posta adresini doğrulayın:</value>
+  </data>
+  <data name="Confirmation.Action" xml:space="preserve">
+    <value>E-posta adresinizi doğrulayın</value>
+  </data>
+  <data name="Confirmation.Outro" xml:space="preserve">
+    <value>Hesap oluşturmadıysanız bu e-postayı yok sayabilirsiniz.</value>
+  </data>
+  <data name="PasswordReset.Subject" xml:space="preserve">
+    <value>Yeni bir parola belirleyin · {0}</value>
+  </data>
+  <data name="PasswordReset.Intro" xml:space="preserve">
+    <value>{0} hesabınız için yeni bir parola belirleme isteği aldık. Bu isteği siz yaptıysanız bu bağlantıyı açın:</value>
+  </data>
+  <data name="PasswordReset.Action" xml:space="preserve">
+    <value>Parola belirleyin</value>
+  </data>
+  <data name="PasswordReset.Outro" xml:space="preserve">
+    <value>Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz; bağlantı kullanılmadıkça hiçbir şey değişmez.</value>
+  </data>
+  <data name="Expiry" xml:space="preserve">
+    <value>Bağlantı {0} boyunca geçerlidir.</value>
+  </data>
+  <data name="Lifetime.Day.One" xml:space="preserve">
+    <value>{0} gün</value>
+  </data>
+  <data name="Lifetime.Day.Other" xml:space="preserve">
+    <value>{0} gün</value>
+  </data>
+  <data name="Lifetime.Hour.One" xml:space="preserve">
+    <value>{0} saat</value>
+  </data>
+  <data name="Lifetime.Hour.Other" xml:space="preserve">
+    <value>{0} saat</value>
+  </data>
+  <data name="Lifetime.Minute.One" xml:space="preserve">
+    <value>{0} dakika</value>
+  </data>
+  <data name="Lifetime.Minute.Other" xml:space="preserve">
+    <value>{0} dakika</value>
+  </data>
+</root>

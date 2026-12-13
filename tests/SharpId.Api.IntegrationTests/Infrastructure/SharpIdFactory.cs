@@ -33,6 +33,8 @@ internal sealed class SharpIdFactory(
             })
             .AddInMemoryCollection(settings));
 
+        builder.ConfigureTestServices(StrictStringLocalizerFactory.Register);
+
         if (configureServices is not null)
         {
             builder.ConfigureTestServices(configureServices);

@@ -49,8 +49,10 @@ internal sealed class UserProfileValidator : AbstractValidator<IUserProfileReque
     public UserProfileValidator()
     {
         RuleFor(request => request.Email).ValidEmail();
-        RuleFor(request => request.FirstName).PersonName("First name");
-        RuleFor(request => request.LastName).PersonName("Last name");
+        RuleFor(request => request.FirstName)
+            .PersonName("First name", UserErrors.Keys.FirstNameTooLong, UserErrors.Keys.FirstNameControlCharacters);
+        RuleFor(request => request.LastName)
+            .PersonName("Last name", UserErrors.Keys.LastNameTooLong, UserErrors.Keys.LastNameControlCharacters);
         RuleFor(request => request.PhoneNumber).PhoneNumber();
     }
 }

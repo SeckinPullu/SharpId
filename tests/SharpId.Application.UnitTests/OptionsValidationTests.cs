@@ -123,6 +123,102 @@ public sealed class OptionsValidationTests
     public void Branding_options_reject_a_name_longer_than_the_limit() =>
         AssertInvalid(new BrandingOptions { Name = new string('a', BrandingOptions.MaxNameLength + 1) }, nameof(BrandingOptions.Name));
 
+    [Theory]
+    [InlineData("#2557d6", null)]
+    [InlineData("#2557D6", "#7aa2ff")]
+    [InlineData(null, "#7aa2ff")]
+    public void Branding_options_accept_hex_accent_colors(string? light, string? dark) =>
+        Assert.Empty(Validate(new BrandingOptions { AccentColor = light, AccentColorDark = dark }));
+
+    [Theory]
+    [InlineData("2557d6")]
+    [InlineData("#2557d")]
+    [InlineData("#2557d6ff")]
+    [InlineData("blue")]
+    [InlineData("#2557d6;}body{")]
+    [InlineData("#2557d6\n")]
+    public void Branding_options_reject_accent_colors_that_are_not_hex(string color)
+    {
+        var value = System.Text.RegularExpressions.Regex.Unescape(color);
+
+        AssertInvalid(new BrandingOptions { AccentColor = value }, nameof(BrandingOptions.AccentColor));
+        AssertInvalid(new BrandingOptions { AccentColorDark = value }, nameof(BrandingOptions.AccentColorDark));
+    }
+
+    [Fact]
+    public void Branding_options_use_the_light_accent_in_the_dark_scheme_unless_one_is_set()
+    {
+        Assert.Equal("#2557d6", new BrandingOptions { AccentColor = "#2557d6" }.EffectiveAccentColorDark);
+        Assert.Equal("#7aa2ff", new BrandingOptions { AccentColor = "#2557d6", AccentColorDark = "#7aa2ff" }.EffectiveAccentColorDark);
+        Assert.Null(new BrandingOptions().EffectiveAccentColorDark);
+    }
+
+    [Theory]
+    [InlineData("/branding/logo.svg")]
+    [InlineData("/branding/logo.PNG")]
+    [InlineData("logo.webp")]
+    [InlineData("/branding/favicon.ico")]
+    public void Branding_options_accept_image_files(string path) =>
+        Assert.Empty(Validate(new BrandingOptions { LogoPath = path, FaviconPath = path }));
+
+    [Theory]
+    [InlineData("/branding/logo.svg", "image/svg+xml")]
+    [InlineData("/branding/logo.PNG", "image/png")]
+    [InlineData("logo.webp", "image/webp")]
+    [InlineData("/branding/favicon.ico", "image/x-icon")]
+    [InlineData("/branding/logo.jpg", null)]
+    [InlineData("/branding/logo", null)]
+    public void Branding_files_take_the_content_type_of_their_extension(string path, string? contentType) =>
+        Assert.Equal(contentType, BrandingOptions.AssetContentType(path));
+
+    [Theory]
+    [InlineData("#2557d6", true)]
+    [InlineData("#ABCDEF", true)]
+    [InlineData("#abc", false)]
+    [InlineData("#2557d6\n", false)]
+    [InlineData("red", false)]
+    [InlineData(null, false)]
+    public void Hex_colors_are_recognized(string? value, bool expected) =>
+        Assert.Equal(expected, BrandingOptions.IsHexColor(value is null ? null : System.Text.RegularExpressions.Regex.Unescape(value)));
+
+    [Theory]
+    [InlineData("/branding/logo.html")]
+    [InlineData("/branding/logo.svgz")]
+    [InlineData("/branding/logo")]
+    [InlineData("/branding/logo.jpg")]
+    public void Branding_options_reject_other_files(string path)
+    {
+        AssertInvalid(new BrandingOptions { LogoPath = path }, nameof(BrandingOptions.LogoPath));
+        AssertInvalid(new BrandingOptions { FaviconPath = path }, nameof(BrandingOptions.FaviconPath));
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void Localization_options_accept_the_supported_cultures(string culture) =>
+        Assert.Empty(Validate(new LocalizationOptions { DefaultCulture = culture }));
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("tr-TR")]
+    [InlineData("")]
+    public void Localization_options_reject_other_default_cultures(string culture) =>
+        AssertInvalid(new LocalizationOptions { DefaultCulture = culture }, nameof(LocalizationOptions.DefaultCulture));
+
+    [Fact]
+    public void Localization_options_default_to_english() => Assert.Equal("en", new LocalizationOptions().DefaultCulture);
+
+    [Theory]
+    [InlineData("tr", "en", "tr")]
+    [InlineData("tr-TR", "en", "tr")]
+    [InlineData("en-GB", "tr", "en")]
+    [InlineData("de-DE", "tr", "tr")]
+    [InlineData("", "tr", "tr")]
+    [InlineData(null, "en", "en")]
+    [InlineData("no such culture!", "tr", "tr")]
+    public void Localization_options_resolve_a_culture_through_its_parents_or_the_default(string? name, string defaultCulture, string expected) =>
+        Assert.Equal(expected, new LocalizationOptions { DefaultCulture = defaultCulture }.Resolve(name).Name);
+
     [Fact]
     public void Proxy_options_accept_cidr_ranges()
     {

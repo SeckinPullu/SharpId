@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Common.Email" xml:space="preserve">
+    <value>E-posta</value>
+  </data>
+  <data name="Common.Password" xml:space="preserve">
+    <value>Parola</value>
+  </data>
+  <data name="Common.ConfirmPassword" xml:space="preserve">
+    <value>Parolayı onaylayın</value>
+  </data>
+  <data name="Common.PasswordHint" xml:space="preserve">
+    <value>{0} ile {1} karakter arası; en az bir büyük harf, bir küçük harf, bir rakam ve bir özel karakter içermelidir.</value>
+  </data>
+  <data name="Common.Code" xml:space="preserve">
+    <value>Kod</value>
+  </data>
+  <data name="Common.BackToSignIn" xml:space="preserve">
+    <value>Girişe dönün</value>
+  </data>
+  <data name="Common.Back" xml:space="preserve">
+    <value>Geri dönün</value>
+  </data>
+  <data name="Common.Cancel" xml:space="preserve">
+    <value>İptal</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>Tamam</value>
+  </data>
+  <data name="Login.Title" xml:space="preserve">
+    <value>Giriş yapın</value>
+  </data>
+  <data name="Login.Heading" xml:space="preserve">
+    <value>Giriş yapın · {0}</value>
+  </data>
+  <data name="Login.PasswordReset" xml:space="preserve">
+    <value>Parolanız değiştirildi. Yeni parolanızla giriş yapın.</value>
+  </data>
+  <data name="Login.SignInAgain" xml:space="preserve">
+    <value>Yeniden giriş yapın.</value>
+  </data>
+  <data name="Login.Submit" xml:space="preserve">
+    <value>Giriş yap</value>
+  </data>
+  <data name="Login.NoAccount" xml:space="preserve">
+    <value>Henüz hesabınız yok mu?</value>
+  </data>
+  <data name="Login.CreateAccount" xml:space="preserve">
+    <value>Hesap oluşturun</value>
+  </data>
+  <data name="Mfa.Title" xml:space="preserve">
+    <value>İki adımlı doğrulama</value>
+  </data>
+  <data name="Mfa.Instructions" xml:space="preserve">
+    <value>Doğrulayıcı uygulamanızdaki 6 haneli kodu ya da kurtarma kodlarınızdan birini girin.</value>
+  </data>
+  <data name="Mfa.Verify" xml:space="preserve">
+    <value>Doğrula</value>
+  </data>
+  <data name="Register.Title" xml:space="preserve">
+    <value>Hesap oluşturun</value>
+  </data>
+  <data name="Register.Submit" xml:space="preserve">
+    <value>Hesap oluştur</value>
+  </data>
+  <data name="Register.AlreadyRegistered" xml:space="preserve">
+    <value>Zaten hesabınız var mı?</value>
+  </data>
+  <data name="Register.SignIn" xml:space="preserve">
+    <value>Giriş yapın</value>
+  </data>
+  <data name="Register.EmailAvailable" xml:space="preserve">
+    <value>Bu e-posta adresi kullanılabilir</value>
+  </data>
+  <data name="Register.EmailUnavailable" xml:space="preserve">
+    <value>E-posta adresi geçersiz ya da zaten kayıtlı</value>
+  </data>
+  <data name="CheckEmail.Title" xml:space="preserve">
+    <value>E-postanızı kontrol edin</value>
+  </data>
+  <data name="CheckEmail.Expired" xml:space="preserve">
+    <value>Bu sayfanın süresi doldu. Yeni bir bağlantı almak için yeniden giriş yapın.</value>
+  </data>
+  <data name="CheckEmail.Resent" xml:space="preserve">
+    <value>E-posta adresinizin hâlâ doğrulanması gerekiyorsa yeni bir bağlantı gönderiliyor.</value>
+  </data>
+  <data name="CheckEmail.Sent" xml:space="preserve">
+    <value>E-posta adresinizi doğrulamanız için size bir bağlantı gönderdik. Hesabınızı oluşturmayı tamamlamak için bağlantıyı açın.</value>
+  </data>
+  <data name="CheckEmail.Hint" xml:space="preserve">
+    <value>E-posta gelmedi mi? İstenmeyen e-posta klasörünüze bakın ya da bağlantıyı yeniden isteyin.</value>
+  </data>
+  <data name="CheckEmail.Resend" xml:space="preserve">
+    <value>Bağlantıyı yeniden gönder</value>
+  </data>
+  <data name="ConfirmEmail.Title" xml:space="preserve">
+    <value>E-posta adresinizi doğrulayın</value>
+  </data>
+  <data name="ConfirmEmail.Confirmed" xml:space="preserve">
+    <value>E-posta adresiniz doğrulandı</value>
+  </data>
+  <data name="ConfirmEmail.Submit" xml:space="preserve">
+    <value>E-posta adresimi doğrula</value>
+  </data>
+  <data name="ConfirmEmailRequired.Text" xml:space="preserve">
+    <value>{0} hesabınızla giriş yapmadan önce e-posta adresinizi doğrulayın. Size gönderdiğimiz bağlantıyı açın ya da yeni bir bağlantı isteyin.</value>
+  </data>
+  <data name="ForgotPassword.Title" xml:space="preserve">
+    <value>Parolamı unuttum</value>
+  </data>
+  <data name="ForgotPassword.Heading" xml:space="preserve">
+    <value>Parolanızı mı unuttunuz?</value>
+  </data>
+  <data name="ForgotPassword.Sent" xml:space="preserve">
+    <value>Bu e-posta adresini kullanan bir hesap varsa, o adrese yeni bir parola belirlemeniz için bir bağlantı gönderdik.</value>
+  </data>
+  <data name="ForgotPassword.Instructions" xml:space="preserve">
+    <value>E-posta adresinizi girin; yeni bir parola belirlemeniz için size bir bağlantı gönderelim.</value>
+  </data>
+  <data name="ForgotPassword.Submit" xml:space="preserve">
+    <value>Bağlantıyı gönder</value>
+  </data>
+  <data name="ResetPassword.Title" xml:space="preserve">
+    <value>Yeni bir parola belirleyin</value>
+  </data>
+  <data name="ResetPassword.NewPassword" xml:space="preserve">
+    <value>Yeni parola</value>
+  </data>
+  <data name="ResetPassword.Submit" xml:space="preserve">
+    <value>Parolayı değiştir</value>
+  </data>
+  <data name="ResetPassword.NewLink" xml:space="preserve">
+    <value>Yeni bir bağlantı isteyin</value>
+  </data>
+  <data name="Consent.Title" xml:space="preserve">
+    <value>Erişime izin verin</value>
+  </data>
+  <data name="Consent.Heading" xml:space="preserve">
+    <value>{1} hesabınızla {0} uygulamasında oturum açılmasına izin veriyor musunuz?</value>
+  </data>
+  <data name="Consent.AskingFor" xml:space="preserve">
+    <value>{0} şunları istiyor:</value>
+  </data>
+  <data name="Consent.Allow" xml:space="preserve">
+    <value>İzin ver</value>
+  </data>
+  <data name="Consent.Deny" xml:space="preserve">
+    <value>Reddet</value>
+  </data>
+  <data name="Scope.openid" xml:space="preserve">
+    <value>Oturum açtığınızda kim olduğunuzu bilmek</value>
+  </data>
+  <data name="Scope.profile" xml:space="preserve">
+    <value>Adınız ve soyadınız</value>
+  </data>
+  <data name="Scope.email" xml:space="preserve">
+    <value>E-posta adresiniz</value>
+  </data>
+  <data name="Scope.phone" xml:space="preserve">
+    <value>Telefon numaranız</value>
+  </data>
+  <data name="Scope.offline_access" xml:space="preserve">
+    <value>Siz kullanmıyorken de erişimi sürdürmek</value>
+  </data>
+  <data name="SignOut.Title" xml:space="preserve">
+    <value>Oturumu kapatın</value>
+  </data>
+  <data name="SignOut.Heading" xml:space="preserve">
+    <value>{0} oturumunu kapatmak istiyor musunuz?</value>
+  </data>
+  <data name="SignOut.Submit" xml:space="preserve">
+    <value>Oturumu kapat</value>
+  </data>
+  <data name="Home.Title" xml:space="preserve">
+    <value>Oturum açık</value>
+  </data>
+  <data name="Home.Heading" xml:space="preserve">
+    <value>Oturum açtınız</value>
+  </data>
+  <data name="Security.Title" xml:space="preserve">
+    <value>Güvenlik</value>
+  </data>
+  <data name="Security.On" xml:space="preserve">
+    <value>İki adımlı doğrulama açık</value>
+  </data>
+  <data name="Security.Off" xml:space="preserve">
+    <value>İki adımlı doğrulama kapalı</value>
+  </data>
+  <data name="Security.TurnedOff" xml:space="preserve">
+    <value>İki adımlı doğrulama kapatıldı.</value>
+  </data>
+  <data name="Security.CodesLeft.One" xml:space="preserve">
+    <value>{0} kurtarma kodunuz kaldı.</value>
+  </data>
+  <data name="Security.CodesLeft.Other" xml:space="preserve">
+    <value>{0} kurtarma kodunuz kaldı.</value>
+  </data>
+  <data name="Security.CodesLow" xml:space="preserve">
+    <value>Kurtarma kodlarınız tükenmek üzere. Yenilerini oluşturun.</value>
+  </data>
+  <data name="Security.NewCodes" xml:space="preserve">
+    <value>Yeni kurtarma kodları</value>
+  </data>
+  <data name="Security.NewCodesInstructions" xml:space="preserve">
+    <value>Bu işlem tüm kurtarma kodlarınızı yenileriyle değiştirir. Parolanızı ve doğrulayıcı uygulamanızdaki bir kodu ya da bir kurtarma kodunu girin.</value>
+  </data>
+  <data name="Security.Generate" xml:space="preserve">
+    <value>Yeni kurtarma kodları oluştur</value>
+  </data>
+  <data name="Security.TurnOffHeading" xml:space="preserve">
+    <value>İki adımlı doğrulamayı kapatma</value>
+  </data>
+  <data name="Security.TurnOffInstructions" xml:space="preserve">
+    <value>Parolanızı ve doğrulayıcı uygulamanızdaki bir kodu ya da bir kurtarma kodunu girin.</value>
+  </data>
+  <data name="Security.TurnOff" xml:space="preserve">
+    <value>İki adımlı doğrulamayı kapat</value>
+  </data>
+  <data name="Security.OffInstructions" xml:space="preserve">
+    <value>Açarsanız her girişte doğrulayıcı uygulamanızdan bir kod istenir.</value>
+  </data>
+  <data name="Security.TurnOn" xml:space="preserve">
+    <value>İki adımlı doğrulamayı açın</value>
+  </data>
+  <data name="Security.SetupExpired" xml:space="preserve">
+    <value>Kurulumun süresi doldu. Yeni QR kodunu tarayın.</value>
+  </data>
+  <data name="Enable.Instructions" xml:space="preserve">
+    <value>Bu QR kodunu bir doğrulayıcı uygulamayla tarayın ya da gizli anahtarı elle girin.</value>
+  </data>
+  <data name="Enable.QrLabel" xml:space="preserve">
+    <value>Doğrulayıcı uygulamanız için QR kodu</value>
+  </data>
+  <data name="Enable.Secret" xml:space="preserve">
+    <value>Gizli anahtar</value>
+  </data>
+  <data name="Enable.Code" xml:space="preserve">
+    <value>Uygulamadaki kod</value>
+  </data>
+  <data name="Enable.Submit" xml:space="preserve">
+    <value>Aç</value>
+  </data>
+  <data name="RecoveryCodes.Title" xml:space="preserve">
+    <value>Kurtarma kodları</value>
+  </data>
+  <data name="RecoveryCodes.Instructions" xml:space="preserve">
+    <value>Bu kurtarma kodlarını güvenli bir yerde saklayın. Doğrulayıcı uygulamanızı kullanamadığınızda her biri bir kez işe yarar ve yalnızca şimdi gösterilir.</value>
+  </data>
+  <data name="TooManyAttempts.Title" xml:space="preserve">
+    <value>Çok fazla deneme</value>
+  </data>
+  <data name="TooManyAttempts.Text" xml:space="preserve">
+    <value>Çok fazla deneme yapıldı. Bir dakika sonra yeniden deneyin.</value>
+  </data>
+  <data name="Error.user.not_found" xml:space="preserve">
+    <value>Kullanıcı bulunamadı.</value>
+  </data>
+  <data name="Error.user.invalid_credentials" xml:space="preserve">
+    <value>E-posta adresi ya da parola hatalı.</value>
+  </data>
+  <data name="Error.user.email_taken" xml:space="preserve">
+    <value>Bu e-posta adresi zaten kayıtlı.</value>
+  </data>
+  <data name="Error.user.registration_disabled" xml:space="preserve">
+    <value>Kayıt kapalı.</value>
+  </data>
+  <data name="Error.user.invalid_link" xml:space="preserve">
+    <value>Bu bağlantı geçersiz ya da süresi dolmuş.</value>
+  </data>
+  <data name="Error.user.email_disabled" xml:space="preserve">
+    <value>E-posta gönderimi kapalı olduğundan e-posta gönderilemiyor.</value>
+  </data>
+  <data name="Error.user.inactive" xml:space="preserve">
+    <value>Kullanıcı etkin olmadığından bağlantı gönderilemiyor.</value>
+  </data>
+  <data name="Error.user.email_confirmed" xml:space="preserve">
+    <value>E-posta adresi zaten doğrulanmış.</value>
+  </data>
+  <data name="Error.email.required" xml:space="preserve">
+    <value>Bir e-posta adresi girin.</value>
+  </data>
+  <data name="Error.email.too_long" xml:space="preserve">
+    <value>E-posta adresi en fazla {0} karakter olabilir.</value>
+  </data>
+  <data name="Error.email.invalid" xml:space="preserve">
+    <value>Geçerli bir e-posta adresi girin.</value>
+  </data>
+  <data name="Error.password.required" xml:space="preserve">
+    <value>Bir parola girin.</value>
+  </data>
+  <data name="Error.password.length" xml:space="preserve">
+    <value>Parola {0} ile {1} karakter arasında olmalıdır.</value>
+  </data>
+  <data name="Error.password.uppercase" xml:space="preserve">
+    <value>Parola bir büyük harf içermelidir.</value>
+  </data>
+  <data name="Error.password.lowercase" xml:space="preserve">
+    <value>Parola bir küçük harf içermelidir.</value>
+  </data>
+  <data name="Error.password.digit" xml:space="preserve">
+    <value>Parola bir rakam içermelidir.</value>
+  </data>
+  <data name="Error.password.special" xml:space="preserve">
+    <value>Parola bir özel karakter içermelidir.</value>
+  </data>
+  <data name="Error.password.mismatch" xml:space="preserve">
+    <value>Parolalar eşleşmiyor.</value>
+  </data>
+  <data name="Error.profile.first_name.too_long" xml:space="preserve">
+    <value>Ad en fazla {0} karakter olabilir.</value>
+  </data>
+  <data name="Error.profile.first_name.control_characters" xml:space="preserve">
+    <value>Ad kontrol karakteri içeremez.</value>
+  </data>
+  <data name="Error.profile.last_name.too_long" xml:space="preserve">
+    <value>Soyad en fazla {0} karakter olabilir.</value>
+  </data>
+  <data name="Error.profile.last_name.control_characters" xml:space="preserve">
+    <value>Soyad kontrol karakteri içeremez.</value>
+  </data>
+  <data name="Error.profile.phone.invalid" xml:space="preserve">
+    <value>Telefon numarasını +905551234567 gibi uluslararası biçimde girin.</value>
+  </data>
+  <data name="Error.mfa.sign_in_again" xml:space="preserve">
+    <value>Yeniden giriş yapın.</value>
+  </data>
+  <data name="Error.mfa.invalid_code" xml:space="preserve">
+    <value>Kod geçersiz.</value>
+  </data>
+  <data name="Error.mfa.invalid_password" xml:space="preserve">
+    <value>Parola hatalı.</value>
+  </data>
+  <data name="Error.mfa.too_many_attempts" xml:space="preserve">
+    <value>Çok fazla deneme yapıldı. Daha sonra yeniden deneyin.</value>
+  </data>
+  <data name="Error.mfa.already_enabled" xml:space="preserve">
+    <value>İki adımlı doğrulama zaten açık.</value>
+  </data>
+  <data name="Error.mfa.not_enabled" xml:space="preserve">
+    <value>İki adımlı doğrulama kapalı.</value>
+  </data>
+  <data name="Error.mfa.conflict" xml:space="preserve">
+    <value>Kaydedilirken hesap değişti. Yeniden deneyin.</value>
+  </data>
+  <data name="ModelBinding.MissingBindRequiredValue" xml:space="preserve">
+    <value>'{0}' parametresi ya da özelliği için bir değer verilmedi.</value>
+  </data>
+  <data name="ModelBinding.MissingKeyOrValue" xml:space="preserve">
+    <value>Bir değer gerekli.</value>
+  </data>
+  <data name="ModelBinding.MissingRequestBodyRequiredValue" xml:space="preserve">
+    <value>İstek gövdesi boş olamaz.</value>
+  </data>
+  <data name="ModelBinding.ValueMustNotBeNull" xml:space="preserve">
+    <value>'{0}' değeri geçersiz.</value>
+  </data>
+  <data name="ModelBinding.AttemptedValueIsInvalid" xml:space="preserve">
+    <value>'{0}' değeri {1} için geçerli değil.</value>
+  </data>
+  <data name="ModelBinding.NonPropertyAttemptedValueIsInvalid" xml:space="preserve">
+    <value>'{0}' değeri geçerli değil.</value>
+  </data>
+  <data name="ModelBinding.UnknownValueIsInvalid" xml:space="preserve">
+    <value>Girilen değer {0} için geçersiz.</value>
+  </data>
+  <data name="ModelBinding.NonPropertyUnknownValueIsInvalid" xml:space="preserve">
+    <value>Girilen değer geçersiz.</value>
+  </data>
+  <data name="ModelBinding.ValueIsInvalid" xml:space="preserve">
+    <value>'{0}' değeri geçersiz.</value>
+  </data>
+  <data name="ModelBinding.ValueMustBeANumber" xml:space="preserve">
+    <value>{0} alanı bir sayı olmalı.</value>
+  </data>
+  <data name="ModelBinding.NonPropertyValueMustBeANumber" xml:space="preserve">
+    <value>Bu alan bir sayı olmalı.</value>
+  </data>
+</root>

@@ -1,8 +1,8 @@
 @{
-    ViewData["Title"] = "Signed in";
+    ViewData["Title"] = T["Home.Title"];
 }
-<h1>You are signed in</h1>
-<p><a asp-controller="Security" asp-action="Index">Security</a></p>
+<h1>@T["Home.Heading"]</h1>
+<p><a asp-controller="Security" asp-action="Index">@T["Security.Title"]</a></p>
 <form method="post" asp-controller="Account" asp-action="Logout">
-    <button type="submit">Sign out</button>
+    <button type="submit">@T["SignOut.Submit"]</button>
 </form>

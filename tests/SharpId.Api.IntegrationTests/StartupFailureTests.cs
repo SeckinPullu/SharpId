@@ -74,6 +74,21 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["Name must not contain control characters."], With(("Branding__Name", "Acme\tID")));
 
     [Fact]
+    public Task Branding_colors_and_files_of_the_wrong_form_stop_startup() =>
+        AssertStartupFailsAsync(
+            ["AccentColorDark must be a color in the form #rrggbb.", "LogoPath must end in .svg, .png, .webp, .ico."],
+            With(("Branding__AccentColorDark", "red"), ("Branding__LogoPath", "/branding/logo.html")));
+
+    [Fact]
+    public Task A_missing_branding_file_stops_startup_without_echoing_its_path() =>
+        AssertStartupFailsAsync(
+            ["Branding:FaviconPath names a file that does not exist."], With(("Branding__FaviconPath", $"/missing/{Secret}.ico")));
+
+    [Fact]
+    public Task An_unsupported_default_culture_stops_startup() =>
+        AssertStartupFailsAsync(["DefaultCulture must be one of en, tr."], With(("Localization__DefaultCulture", "de")));
+
+    [Fact]
     public Task A_refresh_token_lifetime_shorter_than_access_tokens_stops_startup() =>
         AssertStartupFailsAsync(
             ["RefreshTokenLifetime must exceed AccessTokenLifetime."],

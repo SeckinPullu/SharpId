@@ -1,21 +1,21 @@
 @model MfaChallengeViewModel
 @{
-    ViewData["Title"] = "Two-factor authentication";
+    ViewData["Title"] = T["Mfa.Title"];
 }
-<h1>Two-factor authentication</h1>
+<h1>@T["Mfa.Title"]</h1>
 @if (Model.Locked)
 {
     <div asp-validation-summary="All" class="errors"></div>
-    <p><a asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">Back to sign in</a></p>
+    <p><a asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">@T["Common.BackToSignIn"]</a></p>
 }
 else
 {
-    <p>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+    <p>@T["Mfa.Instructions"]</p>
     <form method="post" asp-action="LoginMfa">
         <div asp-validation-summary="All" class="errors"></div>
-        <label asp-for="Code">Code</label>
+        <label asp-for="Code">@T["Common.Code"]</label>
         <input asp-for="Code" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus />
-        <button type="submit">Verify</button>
+        <button type="submit">@T["Mfa.Verify"]</button>
     </form>
-    <p><a asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">Back to sign in</a></p>
+    <p><a asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">@T["Common.BackToSignIn"]</a></p>
 }

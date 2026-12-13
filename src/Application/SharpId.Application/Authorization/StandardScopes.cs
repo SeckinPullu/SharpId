@@ -1,6 +1,6 @@
 namespace SharpId.Application.Authorization;
 
-/// <summary>The OpenID Connect scopes SharpId supports, with the text shown on the consent page.</summary>
+/// <summary>The OpenID Connect scopes SharpId supports, with the English text the Admin API lists.</summary>
 public static class StandardScopes
 {
     public const string OpenId = "openid";
