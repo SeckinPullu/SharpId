@@ -1,0 +1,87 @@
+# SharpId behind Caddy, with PostgreSQL and Redis. See docs/deployment.md.
+# Copy .env.example to .env and fill it in before the first start.
+# Not "sharpid", which the repository's development compose file already uses.
+name: sharpid-compose
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    environment:
+      SHARPID_HOST: ${SHARPID_HOST:?Set SHARPID_HOST in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      sharpid:
+        condition: service_healthy
+
+  # The image's own health check marks it healthy once /health/ready answers.
+  sharpid:
+    image: ghcr.io/seckinpullu/sharpid:${SHARPID_VERSION:?Set SHARPID_VERSION in .env}
+    restart: unless-stopped
+    environment:
+      Server__Issuer: https://${SHARPID_HOST}
+      # Caddy's address on this network; without it forwarded headers are ignored.
+      Proxy__KnownNetworks__0: ${SHARPID_SUBNET:?Set SHARPID_SUBNET in .env}
+      Database__Provider: PostgreSql
+      Database__ConnectionString: Host=postgres;Port=5432;Database=sharpid;Username=sharpid;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      Encryption__MasterSecret: ${SHARPID_MASTER_SECRET:?Set SHARPID_MASTER_SECRET in .env}
+      Bootstrap__AdminClientSecret: ${SHARPID_ADMIN_CLIENT_SECRET:-}
+      Cache__Provider: Redis
+      Cache__ConnectionString: redis:6379
+      Email__Provider: Smtp
+      Email__From__Address: ${SHARPID_EMAIL_FROM:?Set SHARPID_EMAIL_FROM in .env}
+      Email__Smtp__Host: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__Security: ${SMTP_SECURITY:-StartTls}
+      Email__Smtp__Username: ${SMTP_USERNAME:-}
+      Email__Smtp__Password: ${SMTP_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # The server starts without Redis and reads the database meanwhile.
+      redis:
+        condition: service_started
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sharpid
+      POSTGRES_USER: sharpid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sharpid -d sharpid"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  # A local inbox for trying the sample; real delivery needs an SMTP server instead.
+  mailpit:
+    image: axllent/mailpit:v1.33
+    profiles: ["mailpit"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SHARPID_SUBNET}
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:

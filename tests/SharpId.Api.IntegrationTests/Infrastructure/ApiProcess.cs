@@ -25,10 +25,12 @@ internal sealed class ApiProcess : IDisposable
 
     public string Errors => Read(_errors);
 
-    public static ApiProcess Start(string urls, params (string Key, string Value)[] settings)
+    public static ApiProcess Start(string urls, params (string Key, string Value)[] settings) => Start(urls, [], settings);
+
+    public static ApiProcess Start(string urls, string[] arguments, params (string Key, string Value)[] settings)
     {
         var apiPath = typeof(Program).Assembly.Location;
-        var startInfo = new ProcessStartInfo("dotnet", [apiPath])
+        var startInfo = new ProcessStartInfo("dotnet", [apiPath, .. arguments])
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

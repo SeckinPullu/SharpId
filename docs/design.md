@@ -166,13 +166,13 @@ See [ADR-0003](adr/0003-field-encryption-and-blind-index.md).
 
 - **Encrypted with AES-256-GCM:** email, phone, first name, last name, TOTP secret.
 - **Stored as hashes only:** MFA recovery codes, password reset tokens, email confirmation tokens. User tokens use unkeyed SHA-256, since 256 random bits cannot be guessed from their hash, and recovery codes do too with 80 random bits ([ADR-0009](adr/0009-recovery-codes-unkeyed-hash.md)).
-- `Encryption__MasterSecret` is the root and must be at least 32 bytes; `openssl rand -base64 32` makes a suitable value. HKDF-SHA256 derives separate encryption and blind index keys and a 4-byte key id.
+- `Encryption__MasterSecret` is the root and must be at least 32 bytes; `openssl rand -hex 32` makes a suitable value. HKDF-SHA256 derives separate encryption and blind index keys and a 4-byte key id.
 - A stored value is `base64(format | key id | nonce | ciphertext | tag)`. The key id is the key version, and because it comes from the secret it stays stable across rotation.
 - Each encrypted property has a fixed context such as `User.Email`. The context and the header are authenticated, so moving a ciphertext to another column or editing its header fails decryption. Contexts never change once data exists.
 - A query that compares, sorts or transforms an encrypted property throws instead of silently matching ciphertext. Null checks and plain projections are allowed.
 - Blind indexes use HMAC-SHA256 and allow exact-match lookup only. Writes store the index under the current key. `IUserRepository.FindByEmailAsync` and the user list's email filter compute it under every configured key and match any of them.
 - EF `ValueConverter`s in Persistence call `IFieldEncryptor`, so Application and Domain see plaintext. Entity configurations mark properties with `IsEncrypted("<context>")`.
-- Startup fails when the secret is missing or too short. Samples supply it through a Kubernetes or Docker Secret; a ConfigMap also works since it maps to the same key.
+- Startup fails when the secret is missing or too short. The Swarm and Kubernetes samples supply it through a Docker or Kubernetes Secret, and the Compose sample through its `.env` file; a ConfigMap also works since it maps to the same key.
 
 ### Secret rotation
 
@@ -358,9 +358,11 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 - `Server__Issuer` is required, must be a root URL without a path, and fixes discovery URLs regardless of the `Host` header.
 - `Proxy__KnownNetworks` lists the CIDR ranges of proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are trusted. No other address is trusted, loopback included, and without the setting no forwarded header is read.
 - `Server__RequireHttps` defaults to on. Turning it off for local development logs a warning.
-- Base image `aspnet:10.0-noble-chiseled-extra`, non-root and shell-less.
+- Base image `aspnet:10.0-noble-chiseled-extra`, non-root and shell-less. The image is multi-arch (amd64, arm64); the SDK stage cross-compiles, so no emulation is needed. Base image patches reach users only through a new SharpId patch release.
 - `/health/live` checks nothing but the process. `/health/ready` fails while the database is unreachable or has pending migrations, or the server keys are not loaded.
-- Samples for Compose (PostgreSQL, Redis, Mailpit), Swarm and Kubernetes.
+- `dotnet SharpId.Api.dll health ready|live` probes `http://127.0.0.1:8080/health/<check>` with a 2 second timeout before any host is built, exiting 0 when healthy, 1 otherwise and 2 for a bad argument. The image's `HEALTHCHECK` runs it on `ready` every 15 seconds, after a 60 second start period and with 4 retries ([ADR-0011](adr/0011-self-probe-health-check.md)).
+- Settings are also read from files in `/run/secrets`, named after the key with `__` between sections, as Docker and Kubernetes mount secrets. Files override `appsettings*.json`; environment variables and the command line override files. The directory is fixed.
+- Samples under `deploy/` for Compose (Caddy, PostgreSQL, Redis, Mailpit), Swarm (Caddy in host mode, Docker secrets, `start-first` updates) and Kubernetes (Kustomize base without a database, a kind overlay with PostgreSQL and Redis). They pin the image version. `docs/configuration.md` lists every setting and `docs/deployment.md` explains running the samples.
 
 ## Testing
 
@@ -372,7 +374,9 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 
 - `main`, squash merged PRs, `feature/<issue>-<short-name>` branches, Conventional Commits.
 - Central Package Management, nullable enabled, warnings as errors.
-- Private during development, with Apache-2.0 from the start. CI builds and tests each PR and scans for secrets. `v*` tags publish amd64 and arm64 images to GHCR. The steps for going public are in `docs/public-release-checklist.md`.
+- Private during development, with Apache-2.0 from the start. CI builds and tests each PR, scans for secrets, builds the amd64 image without pushing and validates the samples (`docker compose config`, `docker stack config`, and `kubectl kustomize` through `kubeconform`). The steps for going public are in `docs/public-release-checklist.md`.
+- A test fails when a setting the options classes bind is missing from `docs/configuration.md`.
+- A `v*` tag runs CI, then publishes amd64 and arm64 images to `ghcr.io/seckinpullu/sharpid` with an SBOM and `mode=max` provenance, and creates a GitHub Release with generated notes. `v1.2.3` is tagged `1.2.3`, `1.2`, `1` and `latest`; a pre-release such as `v1.0.0-rc.1` gets only `1.0.0-rc.1` and is marked as a pre-release. The version is built into the assemblies. Images are not signed in v1.
 
 ## Delivery slices
 
@@ -392,6 +396,6 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 | 10b | MFA | TOTP MFA, recovery codes |
 | 11 | UI | Localization, branding |
 | 12 | Secret rotation | Re-encryption, blind index and key rewrap |
-| 13 | Distribution | Image, GHCR, Compose, Swarm, Kubernetes samples, docs |
+| 13 | Distribution | Multi-arch image with self-probe health check, secret files, GHCR release, Compose, Swarm and Kubernetes samples, configuration and deployment docs |
 
 Production use needs slices 9 to 12 complete.

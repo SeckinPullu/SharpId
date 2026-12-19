@@ -33,6 +33,8 @@ internal static class HostingExtensions
 
     public static WebApplicationBuilder AddSharpIdServices(this WebApplicationBuilder builder)
     {
+        builder.Configuration.AddSecretFiles(SecretFiles.DefaultDirectory);
+
         builder.Services
             .AddValidatedOptions<DatabaseOptions>(builder.Configuration, DatabaseOptions.SectionName)
             .AddValidatedOptions<CacheOptions>(builder.Configuration, CacheOptions.SectionName)

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using SharpId.Api.Hosting;
 using SharpId.Api.IntegrationTests.Infrastructure;
 
 namespace SharpId.Api.IntegrationTests;
@@ -48,6 +49,57 @@ public sealed class RunningProcessTests
         await WaitForLiveAsync(client);
 
         Assert.DoesNotContain("RequireHttps is off", api.Output);
+    }
+
+    [Fact]
+    public async Task Health_probe_follows_the_health_endpoints_of_a_running_server()
+    {
+        // HTTPS stays required, as in the image, where the probe still talks plain HTTP on loopback.
+        var url = FreeLocalUrl();
+        using var api = StartWithoutDatabase(url, ("Server__Issuer", "https://auth.example.com"));
+        using var client = new HttpClient { BaseAddress = new Uri(url) };
+
+        await WaitForLiveAsync(client);
+
+        Assert.Equal(HealthProbe.Healthy, await HealthProbe.RunAsync(["health", "live"], new Uri(url)));
+        Assert.Equal(HealthProbe.Unhealthy, await HealthProbe.RunAsync(["health", "ready"], new Uri(url)));
+    }
+
+    [Fact]
+    public void Health_probe_ignores_proxy_settings()
+    {
+        using var handler = HealthProbe.CreateHandler();
+
+        Assert.False(handler.UseProxy);
+    }
+
+    [Theory]
+    [InlineData("live")]
+    [InlineData("ready")]
+    public async Task Health_probe_fails_when_nothing_listens(string check) =>
+        Assert.Equal(HealthProbe.Unhealthy, await HealthProbe.RunAsync(["health", check], new Uri(FreeLocalUrl())));
+
+    [Theory]
+    [InlineData]
+    [InlineData("health")]
+    [InlineData("health", "bogus")]
+    [InlineData("health", "READY")]
+    [InlineData("health", "ready", "live")]
+    [InlineData("status", "ready")]
+    public async Task Health_probe_rejects_invalid_arguments(params string[] args) =>
+        Assert.Equal(HealthProbe.InvalidArguments, await HealthProbe.RunAsync(args, HealthProbe.LocalServer));
+
+    [Fact]
+    public async Task Health_command_runs_before_the_host_needs_any_configuration()
+    {
+        using var api = ApiProcess.Start(FreeLocalUrl(), ["health", "bogus"]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        timeout.CancelAfter(Timeout);
+
+        await api.WaitForExitAsync(timeout.Token);
+
+        Assert.Equal(HealthProbe.InvalidArguments, api.ExitCode);
+        Assert.Contains("health ready|live", api.Errors, StringComparison.Ordinal);
     }
 
     private static ApiProcess StartWithoutDatabase(string url, params (string Key, string Value)[] settings) =>

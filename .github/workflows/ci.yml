@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The release workflow runs these jobs before it publishes anything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -30,3 +32,46 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+
+  samples:
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: v0.8.0
+    steps:
+      - uses: actions/checkout@v7
+      # The example leaves the required secrets empty, so placeholders stand in for them.
+      - name: Compose
+        env:
+          POSTGRES_PASSWORD: placeholder
+          SHARPID_MASTER_SECRET: placeholder
+        run: docker compose --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml config --quiet
+      - name: Swarm
+        run: |
+          set -a && . deploy/swarm/.env.example && set +a
+          docker stack config -c deploy/swarm/stack.yaml > /dev/null
+      - name: Install kubeconform
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION"
+          curl -fsSLO "$base/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "$base/CHECKSUMS"
+          sha256sum --check --ignore-missing CHECKSUMS
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+      - name: Kubernetes
+        run: |
+          cp deploy/kubernetes/base/secret.env.example deploy/kubernetes/base/secret.env
+          cp deploy/kubernetes/overlays/kind/secret.env.example deploy/kubernetes/overlays/kind/secret.env
+          for target in base overlays/kind; do
+            kubectl kustomize "deploy/kubernetes/$target" | "$RUNNER_TEMP/kubeconform" -strict -summary
+          done

@@ -1,0 +1,24 @@
+# The base plus single-replica PostgreSQL and Redis, for trying SharpId on a local kind cluster.
+# Not for production: the database has no backups and no high availability. See docs/deployment.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sharpid
+
+resources:
+  - ../../base
+  - postgres.yaml
+  - redis.yaml
+
+configMapGenerator:
+  - name: sharpid-config
+    behavior: merge
+    literals:
+      - Cache__Provider=Redis
+      - Cache__ConnectionString=redis:6379
+
+# Copy secret.env.example to secret.env first; secret.env is git-ignored.
+secretGenerator:
+  - name: postgres
+    envs:
+      - secret.env
