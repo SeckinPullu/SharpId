@@ -1,0 +1,4 @@
+# localhost gets a certificate from Caddy's internal CA; a public domain gets one from Let's Encrypt.
+{$SHARPID_HOST} {
+	reverse_proxy sharpid:8080
+}

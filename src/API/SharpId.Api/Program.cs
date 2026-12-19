@@ -1,5 +1,12 @@
 using SharpId.Api;
+using SharpId.Api.Hosting;
 using SharpId.Infrastructure.Logging;
+
+// The image health check runs this before anything else, since it needs no configuration.
+if (HealthProbe.IsRequested(args))
+{
+    return await HealthProbe.RunAsync(args, HealthProbe.LocalServer);
+}
 
 using var bootstrapLogger = SharpIdLogging.CreateBootstrapLogger();
 

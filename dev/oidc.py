@@ -2,6 +2,7 @@
 """Local development only: plays an OIDC client against SharpId for the manual test guide.
 
 Uses the clients docker-compose.dev.yml declares. Tokens are kept in dev/.tokens.json between commands.
+--issuer and --ca-file point it at another server, such as a deployment sample behind Caddy's internal CA.
 """
 
 import argparse
@@ -10,6 +11,7 @@ import hashlib
 import http.server
 import json
 import secrets
+import ssl
 import sys
 import urllib.error
 import urllib.parse
@@ -27,6 +29,7 @@ CALLBACK_PORT = 5555
 REDIRECT_URI = f"http://localhost:{CALLBACK_PORT}/callback"
 POST_LOGOUT_URI = f"http://localhost:{CALLBACK_PORT}/signed-out"
 TOKENS = Path(__file__).with_name(".tokens.json")
+SSL_CONTEXT: ssl.SSLContext | None = None
 
 
 def b64url(data: bytes) -> str:
@@ -49,7 +52,7 @@ def request(url: str, form: dict | None = None, token: str | None = None) -> tup
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(req, context=SSL_CONTEXT) as response:
             status, body = response.status, response.read().decode()
     except urllib.error.HTTPError as error:
         status, body = error.code, error.read().decode()
@@ -209,7 +212,7 @@ def admin(args) -> None:
     if data:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(req, context=SSL_CONTEXT) as response:
             status, text = response.status, response.read().decode()
     except urllib.error.HTTPError as error:
         status, text = error.code, error.read().decode()
@@ -231,8 +234,11 @@ def discovery(_args) -> None:
 
 
 def main() -> None:
+    global ISSUER, SSL_CONTEXT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-browser", action="store_true", help="print the URL instead of opening it")
+    parser.add_argument("--issuer", default=ISSUER, help=f"the server's issuer URL, {ISSUER} by default")
+    parser.add_argument("--ca-file", help="a PEM file of the CA that signed the server's certificate")
     commands = parser.add_subparsers(required=True)
 
     command = commands.add_parser("login", help="Authorization Code with PKCE as sharpid-web")
@@ -258,6 +264,9 @@ def main() -> None:
     command.set_defaults(run=admin)
 
     args = parser.parse_args()
+    ISSUER = args.issuer.rstrip("/")
+    if args.ca_file:
+        SSL_CONTEXT = ssl.create_default_context(cafile=args.ca_file)
     args.run(args)
 
 

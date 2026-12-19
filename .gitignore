@@ -490,3 +490,9 @@ appsettings.*.local.json
 *.pem
 *.key
 .vscode/*
+
+# Deployment sample secrets and local overrides
+deploy/swarm/secrets/*
+!deploy/swarm/secrets/README.md
+deploy/kubernetes/**/secret.env
+deploy/compose/compose.override.yaml

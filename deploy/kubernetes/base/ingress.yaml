@@ -1,0 +1,25 @@
+# ingress-nginx terminates TLS and forwards X-Forwarded-For and X-Forwarded-Proto.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sharpid
+  # With cert-manager, uncomment and name your issuer; it then creates the sharpid-tls secret.
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - auth.example.com
+      secretName: sharpid-tls
+  rules:
+    - host: auth.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sharpid
+                port:
+                  name: http

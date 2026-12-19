@@ -8,6 +8,7 @@
 tests/
 docs/
 dev/
+deploy/
 **/*.user
 .env
 .env.*

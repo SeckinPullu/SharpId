@@ -1,0 +1,136 @@
+# SharpId on Docker Swarm behind Caddy, with PostgreSQL and Redis. See docs/deployment.md.
+# Export the variables of .env and create the files under secrets/ before deploying:
+#   set -a && . ./.env && set +a && docker stack deploy -c stack.yaml sharpid-swarm
+
+services:
+  # Host mode keeps client addresses, which the routing mesh would replace and rate limiting needs.
+  caddy:
+    image: caddy:2.11-alpine
+    environment:
+      SHARPID_HOST: ${SHARPID_HOST:?Set SHARPID_HOST}
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: host
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: host
+      - target: 443
+        published: 443
+        protocol: udp
+        mode: host
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - sharpid
+    # Its certificates live in a local volume, so Caddy is pinned to the labelled node DNS points at.
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.sharpid.caddy == true
+
+  # The image's health check gates routing and rolling updates on /health/ready.
+  sharpid:
+    image: ghcr.io/seckinpullu/sharpid:${SHARPID_VERSION:?Set SHARPID_VERSION}
+    environment:
+      Server__Issuer: https://${SHARPID_HOST}
+      # Caddy's address on the overlay network; without it forwarded headers are ignored.
+      Proxy__KnownNetworks__0: ${SHARPID_SUBNET:?Set SHARPID_SUBNET}
+      Database__Provider: PostgreSql
+      Cache__Provider: Redis
+      Cache__ConnectionString: redis:6379
+      Email__Provider: Smtp
+      Email__From__Address: ${SHARPID_EMAIL_FROM:?Set SHARPID_EMAIL_FROM}
+      Email__Smtp__Host: ${SMTP_HOST:?Set SMTP_HOST}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__Security: ${SMTP_SECURITY:-StartTls}
+      Email__Smtp__Username: ${SMTP_USERNAME:-}
+    # Each target is the setting's key, which the server reads from /run/secrets.
+    secrets:
+      - source: master_secret
+        target: Encryption__MasterSecret
+      - source: database_connection_string
+        target: Database__ConnectionString
+      - source: admin_client_secret
+        target: Bootstrap__AdminClientSecret
+      - source: smtp_password
+        target: Email__Smtp__Password
+    networks:
+      - sharpid
+    deploy:
+      replicas: 2
+      update_config:
+        order: start-first
+        parallelism: 1
+        failure_action: rollback
+      rollback_config:
+        order: start-first
+        parallelism: 1
+
+  # Its volume lives on one node, so the database is pinned there by a node label.
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sharpid
+      POSTGRES_USER: sharpid
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - sharpid
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sharpid -d sharpid"]
+      interval: 5s
+      retries: 10
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.sharpid.postgres == true
+
+  redis:
+    image: redis:7-alpine
+    networks:
+      - sharpid
+    deploy:
+      replicas: 1
+
+networks:
+  # Encrypted, since traffic between nodes carries tokens, passwords and database queries.
+  sharpid:
+    driver: overlay
+    driver_opts:
+      encrypted: "true"
+    ipam:
+      config:
+        - subnet: ${SHARPID_SUBNET}
+
+configs:
+  caddyfile:
+    file: ./Caddyfile
+
+secrets:
+  master_secret:
+    file: ./secrets/master_secret
+  database_connection_string:
+    file: ./secrets/database_connection_string
+  admin_client_secret:
+    file: ./secrets/admin_client_secret
+  smtp_password:
+    file: ./secrets/smtp_password
+  postgres_password:
+    file: ./secrets/postgres_password
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:

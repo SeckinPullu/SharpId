@@ -1,0 +1,34 @@
+# SharpId without a database: point it at your own PostgreSQL or SQL Server. See docs/deployment.md.
+# Copy secret.env.example to secret.env and fill it in first; secret.env is git-ignored.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sharpid
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: sharpid
+    includeSelectors: true
+
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - poddisruptionbudget.yaml
+
+# The image version; pin it and change it only to upgrade. Never use latest.
+images:
+  - name: ghcr.io/seckinpullu/sharpid
+    newTag: "1.0.0"
+
+# Generated names carry a content hash, so changing a setting rolls the pods.
+configMapGenerator:
+  - name: sharpid-config
+    envs:
+      - config.properties
+
+secretGenerator:
+  - name: sharpid-secrets
+    envs:
+      - secret.env
