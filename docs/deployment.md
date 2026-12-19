@@ -241,20 +241,19 @@ The kind overlay adds a single-replica PostgreSQL and Redis to the base and keep
    ```
 
    To use another name, change `Server__Issuer` in `config.properties` and the host in `ingress.yaml` together.
-6. Create a certificate the tools can verify. Without it ingress-nginx serves its fake certificate, which only `curl -k` accepts:
-
-   ```bash
-   openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=auth.example.com" \
-     -addext "subjectAltName=DNS:auth.example.com" -keyout tls.key -out tls.crt
-   kubectl create namespace sharpid
-   kubectl create secret tls sharpid-tls -n sharpid --cert=tls.crt --key=tls.key
-   ```
-
-7. Apply the overlay and wait:
+6. Apply the overlay and wait:
 
    ```bash
    kubectl apply -k deploy/kubernetes/overlays/kind
    kubectl -n sharpid rollout status deployment/sharpid
+   ```
+
+7. Create a certificate the tools can verify. Until it exists ingress-nginx serves its fake certificate, which only `curl -k` accepts; the ingress picks the secret up without a restart:
+
+   ```bash
+   openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=auth.example.com" \
+     -addext "subjectAltName=DNS:auth.example.com" -keyout tls.key -out tls.crt
+   kubectl create secret tls sharpid-tls -n sharpid --cert=tls.crt --key=tls.key
    ```
 
 8. Check it through the ingress:

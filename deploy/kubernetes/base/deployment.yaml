@@ -49,6 +49,12 @@ spec:
               port: http
             periodSeconds: 15
             failureThreshold: 4
+          # Keeps a stopping pod serving until the ingress has dropped it from its endpoints.
+          # The image has no shell, so this uses the built-in sleep action rather than an exec hook.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             requests:
               cpu: 100m
