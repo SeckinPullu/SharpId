@@ -15,7 +15,7 @@ public sealed class DerivedKeysTests
     [Fact]
     public void Derivation_produces_three_independent_keys()
     {
-        var keys = DerivedKeys.From(GoldenSecret);
+        var keys = DerivedKeys.From(GoldenSecret).Current;
 
         Assert.Equal(DerivedKeys.IdSize, keys.Id.Length);
         Assert.Equal(32, keys.EncryptionKey.Length);
@@ -27,13 +27,13 @@ public sealed class DerivedKeysTests
     [Fact]
     public void Derivation_is_deterministic_per_secret()
     {
-        Assert.Equal(DerivedKeys.From(GoldenSecret).EncryptionKey.ToArray(), DerivedKeys.From(GoldenSecret).EncryptionKey.ToArray());
-        Assert.NotEqual(DerivedKeys.From(GoldenSecret).EncryptionKey.ToArray(), DerivedKeys.From(GoldenSecret + "x").EncryptionKey.ToArray());
+        Assert.Equal(DerivedKeys.From(GoldenSecret).Current.EncryptionKey.ToArray(), DerivedKeys.From(GoldenSecret).Current.EncryptionKey.ToArray());
+        Assert.NotEqual(DerivedKeys.From(GoldenSecret).Current.EncryptionKey.ToArray(), DerivedKeys.From(GoldenSecret + "x").Current.EncryptionKey.ToArray());
     }
 
     [Fact]
     public void Key_id_matches_the_golden_vector() =>
-        Assert.Equal(GoldenKeyId, Convert.ToHexString(DerivedKeys.From(GoldenSecret).Id));
+        Assert.Equal(GoldenKeyId, Convert.ToHexString(DerivedKeys.From(GoldenSecret).Current.Id));
 
     [Fact]
     public void Golden_ciphertext_still_decrypts() =>

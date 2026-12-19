@@ -36,6 +36,30 @@ public sealed class FieldEncryptionModelTests
         Assert.Contains("Only string properties can be encrypted", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Secret_rotation_walks_every_encrypted_entity_type_in_name_order()
+    {
+        await using var host = CreateHost(TestSecrets.MasterSecret);
+        using var scope = host.Services.CreateScope();
+        var model = scope.ServiceProvider.GetRequiredService<SharpIdDbContext>().Model;
+
+        Assert.Equal(
+            ["DataProtectionKey", "ServerKey", "User"],
+            FieldEncryptionExtensions.EncryptedEntityTypes(model).Select(type => type.ClrType.Name));
+    }
+
+    [Fact]
+    public void An_encrypted_entity_without_a_single_guid_key_cannot_be_rotated()
+    {
+        var builder = new DbContextOptionsBuilder<IntKeyContext>();
+        builder.UseNpgsql("Host=unused").UseFieldEncryption();
+        using var context = new IntKeyContext(builder.Options);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => FieldEncryptionExtensions.EncryptedEntityTypes(context.Model));
+
+        Assert.Contains("'IntKeyRecord' has encrypted properties, so it needs a single Guid primary key", exception.Message, StringComparison.Ordinal);
+    }
+
     private static SharpIdFactory CreateHost(string masterSecret)
     {
         var factory = new SharpIdFactory(new Dictionary<string, string?>
@@ -56,6 +80,22 @@ public sealed class FieldEncryptionModelTests
         public Guid Id { get; set; }
 
         public int Age { get; set; }
+    }
+
+    private sealed class IntKeyRecord
+    {
+        public int Id { get; set; }
+
+        public string? Email { get; set; }
+    }
+
+    private sealed class IntKeyContext(DbContextOptions<IntKeyContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<IntKeyRecord>().Property(record => record.Email).IsEncrypted("Record.Email");
+            modelBuilder.ApplyFieldEncryption(EncryptionTestDbContext.CreateEncryptor(TestSecrets.MasterSecret));
+        }
     }
 
     private sealed class NonStringContext(DbContextOptions<NonStringContext> options) : DbContext(options)

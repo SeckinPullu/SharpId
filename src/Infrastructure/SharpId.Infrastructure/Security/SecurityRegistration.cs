@@ -9,9 +9,15 @@ public static class SecurityRegistration
 {
     public static IServiceCollection AddFieldEncryption(this IServiceCollection services)
     {
+        services.AddSingleton<IValidateOptions<EncryptionOptions>, KeyIdCollisionValidator>();
         services.AddSingleton(provider =>
-            DerivedKeys.From(provider.GetRequiredService<IOptions<EncryptionOptions>>().Value.MasterSecret!));
+        {
+            var options = provider.GetRequiredService<IOptions<EncryptionOptions>>().Value;
+
+            return DerivedKeys.From(options.MasterSecret!, options.PreviousSecrets);
+        });
         services.AddSingleton<IFieldEncryptor, AesGcmFieldEncryptor>();
+        services.AddSingleton<SecretRotationGuard>();
         services.AddSingleton<IBlindIndexer, HmacBlindIndexer>();
 
         return services;

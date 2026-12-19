@@ -288,6 +288,46 @@ public sealed class OptionsValidationTests
         AssertInvalid(new EncryptionOptions { MasterSecret = new string('s', 31) }, nameof(EncryptionOptions.MasterSecret));
 
     [Fact]
+    public void Encryption_options_accept_distinct_previous_secrets() =>
+        Assert.Empty(Validate(Encryption(new string('m', 32), new string('a', 32), new string('b', 32))));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("short-previous-secret")]
+    public void Encryption_options_reject_a_short_previous_secret_without_echoing_it(string previous)
+    {
+        var results = Validate(Encryption(new string('m', 32), previous));
+
+        var result = Assert.Single(results);
+        Assert.Equal("PreviousSecrets:0 must be at least 32 bytes.", result.ErrorMessage);
+        Assert.Contains(nameof(EncryptionOptions.PreviousSecrets), result.MemberNames);
+    }
+
+    [Fact]
+    public void Encryption_options_reject_a_previous_secret_equal_to_the_master_secret()
+    {
+        var secret = new string('m', 32);
+
+        var result = Assert.Single(Validate(Encryption(secret, new string('a', 32), secret)));
+
+        Assert.Equal("PreviousSecrets:1 equals MasterSecret.", result.ErrorMessage);
+    }
+
+    [Fact]
+    public void Encryption_options_reject_a_repeated_previous_secret()
+    {
+        var previous = new string('a', 32);
+
+        var result = Assert.Single(Validate(Encryption(new string('m', 32), previous, new string('b', 32), previous)));
+
+        Assert.Equal("PreviousSecrets:2 repeats an earlier entry.", result.ErrorMessage);
+    }
+
+    [Fact]
+    public void Encryption_options_default_to_no_previous_secrets() =>
+        Assert.Empty(new EncryptionOptions().PreviousSecrets);
+
+    [Fact]
     public void Registration_options_default_to_enabled() =>
         Assert.True(new RegistrationOptions().Enabled);
 
@@ -581,6 +621,18 @@ public sealed class OptionsValidationTests
         From = { Address = "no-reply@example.com" },
         Smtp = { Host = "smtp.example.com" },
     };
+
+    private static EncryptionOptions Encryption(string masterSecret, params string[] previousSecrets)
+    {
+        var options = new EncryptionOptions { MasterSecret = masterSecret };
+
+        foreach (var secret in previousSecrets)
+        {
+            options.PreviousSecrets.Add(secret);
+        }
+
+        return options;
+    }
 
     private static List<ValidationResult> Validate(object options)
     {

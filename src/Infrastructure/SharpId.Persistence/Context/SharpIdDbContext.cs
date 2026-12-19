@@ -9,6 +9,9 @@ public sealed class SharpIdDbContext(DbContextOptions<SharpIdDbContext> options,
 {
     public IFieldEncryptor FieldEncryptor { get; } = fieldEncryptor;
 
+    /// <summary>Set only by the re-encryption repository, for the rows it rewrites in this context.</summary>
+    internal ReencryptionMarks ReencryptionMarks { get; } = new();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SharpIdDbContext).Assembly);

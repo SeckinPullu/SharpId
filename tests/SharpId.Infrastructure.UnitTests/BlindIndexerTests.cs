@@ -31,6 +31,30 @@ public sealed class BlindIndexerTests
     }
 
     [Fact]
+    public void All_indexes_hold_one_per_configured_key_with_the_current_key_first()
+    {
+        var ring = new HmacBlindIndexer(DerivedKeys.From(TestSecrets.Primary, [TestSecrets.Other, TestSecrets.Third]));
+
+        Assert.Equal(
+            [
+                _indexer.Compute("ada@example.com", "User.Email"),
+                new HmacBlindIndexer(DerivedKeys.From(TestSecrets.Other)).Compute("ada@example.com", "User.Email"),
+                new HmacBlindIndexer(DerivedKeys.From(TestSecrets.Third)).Compute("ada@example.com", "User.Email"),
+            ],
+            ring.ComputeAll("ada@example.com", "User.Email"));
+    }
+
+    [Fact]
+    public void Writes_index_with_the_current_key_only() =>
+        Assert.Equal(
+            _indexer.Compute("ada@example.com", "User.Email"),
+            new HmacBlindIndexer(DerivedKeys.From(TestSecrets.Primary, [TestSecrets.Other])).Compute("ada@example.com", "User.Email"));
+
+    [Fact]
+    public void Without_previous_secrets_all_indexes_are_the_current_one() =>
+        Assert.Equal([_indexer.Compute("ada@example.com", "User.Email")], _indexer.ComputeAll("ada@example.com", "User.Email"));
+
+    [Fact]
     public void The_index_is_a_base64_sha256_mac() =>
         Assert.Equal(32, Convert.FromBase64String(_indexer.Compute("ada@example.com", "User.Email")).Length);
 
@@ -43,6 +67,9 @@ public sealed class BlindIndexerTests
     }
 
     [Fact]
-    public void A_context_with_a_null_character_is_rejected() =>
+    public void A_context_with_a_null_character_is_rejected()
+    {
         Assert.Throws<ArgumentException>(() => _indexer.Compute("value", "User\0Email"));
+        Assert.Throws<ArgumentException>(() => _indexer.ComputeAll("value", "User\0Email"));
+    }
 }

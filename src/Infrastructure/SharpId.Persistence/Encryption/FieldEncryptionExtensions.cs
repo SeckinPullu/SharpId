@@ -46,5 +46,28 @@ public static class FieldEncryptionExtensions
             .ReplaceService<IModelCacheKeyFactory, FieldEncryptionModelCacheKeyFactory>()
             .AddInterceptors(EncryptedPropertyQueryGuard.Instance);
 
+    /// <summary>The entity types with encrypted properties, ordered by CLR type name.</summary>
+    /// <exception cref="InvalidOperationException">One of them lacks the single Guid key that secret rotation walks in order.</exception>
+    public static IReadOnlyList<IEntityType> EncryptedEntityTypes(IModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        var types = model.GetEntityTypes()
+            .Where(entity => entity.GetProperties().Any(IsEncryptedProperty))
+            .OrderBy(entity => entity.ClrType.Name, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var entity in types)
+        {
+            if (entity.FindPrimaryKey()?.Properties is not [{ ClrType: var keyType }] || keyType != typeof(Guid))
+            {
+                throw new InvalidOperationException(
+                    $"'{entity.ClrType.Name}' has encrypted properties, so it needs a single Guid primary key for secret rotation to walk it in key order.");
+            }
+        }
+
+        return types;
+    }
+
     internal static bool IsEncryptedProperty(IReadOnlyProperty property) => property.FindAnnotation(ContextAnnotation) is not null;
 }

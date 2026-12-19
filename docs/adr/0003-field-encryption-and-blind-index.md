@@ -6,4 +6,4 @@ Personal data is encrypted with AES-256-GCM and a random nonce, so equal values 
 
 - Personal data supports exact-match lookup only; partial search such as `LIKE` is impossible.
 - Losing the master secret makes the data unrecoverable.
-- Rotating the secret requires recomputing blind indexes, so lookups check all active keys while the rotation job runs.
+- Rotating the secret requires recomputing blind indexes, so lookups check the indexes of every configured secret until the old secret is removed.

@@ -170,13 +170,25 @@ See [ADR-0003](adr/0003-field-encryption-and-blind-index.md).
 - A stored value is `base64(format | key id | nonce | ciphertext | tag)`. The key id is the key version, and because it comes from the secret it stays stable across rotation.
 - Each encrypted property has a fixed context such as `User.Email`. The context and the header are authenticated, so moving a ciphertext to another column or editing its header fails decryption. Contexts never change once data exists.
 - A query that compares, sorts or transforms an encrypted property throws instead of silently matching ciphertext. Null checks and plain projections are allowed.
-- Blind indexes use HMAC-SHA256 and allow exact-match lookup only. `IUserRepository.FindByEmailAsync` computes the index itself.
+- Blind indexes use HMAC-SHA256 and allow exact-match lookup only. Writes store the index under the current key. `IUserRepository.FindByEmailAsync` and the user list's email filter compute it under every configured key and match any of them.
 - EF `ValueConverter`s in Persistence call `IFieldEncryptor`, so Application and Domain see plaintext. Entity configurations mark properties with `IsEncrypted("<context>")`.
 - Startup fails when the secret is missing or too short. Samples supply it through a Kubernetes or Docker Secret; a ConfigMap also works since it maps to the same key.
 
 ### Secret rotation
 
-Set the new value in `Encryption__MasterSecret` and move the old one to `Encryption__PreviousSecrets__0`. A background job re-encrypts records, recomputes blind indexes and rewraps signing and Data Protection keys. Lookups check the hashes of all active keys until the job finishes, so there is no downtime.
+See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
+
+- Set the new value in `Encryption__MasterSecret` and move the old one to `Encryption__PreviousSecrets__0`; more entries are allowed. Each previous secret must be at least 32 bytes. One equal to the master secret, a repeated one, or one whose key id another configured secret derives stops startup with an error that does not repeat it.
+- The configured secrets form a key ring. Writes encrypt with the master secret's key; decryption picks the key the stored key id names, and an unknown id fails. Lookups check the blind index of every configured key for as long as `PreviousSecrets` is set, whatever the job's progress, so a user found before the rotation is found during it and the duplicate email check still sees old indexes.
+- A single `SecretRotations` row holds `TargetKeyId`, the lowercase hex key id the data is or is being encrypted with, a keyset cursor of `EntityType` and `LastId`, `StartedAt`, `CompletedAt`, `CoveredKeyIds` and a `Version` concurrency token. `CoveredKeyIds` lists the key ids configured when the rotation completed.
+- The `secret-rotation` background job runs hourly. Without a row it creates one, completed for the current key when `PreviousSecrets` is empty and otherwise starting a scan, so upgrading and rotating at once is safe. A target that differs from the current key resets the cursor and starts the scan over, and so does a completed row that does not cover every configured previous key: swapping the secrets back before the job ran with the new one still rewrites what replicas wrote with it. A completed row for the current key that covers every configured key makes a run a one-row read, also after the old secret is removed.
+- The scan walks every entity type with an encrypted property, ordered by type name: today `DataProtectionKey`, `ServerKey` and `User`. Each needs a single Guid key. Batches of 500 rows are loaded in key order after the cursor, their encrypted properties are marked modified so the value converters write them with the current key, and the blind index interceptor recomputes the indexes; one save per batch also moves the cursor. Properties marked encrypted later are covered without code changes.
+- Rewritten rows keep their `UpdatedAt`, since their data did not change: the repository marks them for the timestamp interceptor, which skips them in that one save. A user's `Version` is still renewed.
+- A run goes to the end under its lease. A failed run resumes from the cursor after the usual 5 minutes. Re-encrypting a user renews its `Version` like any write, so a concurrent sign-in conflicts and the batch is read again, up to 3 times. A row no configured key decrypts stops the run with a warning naming the entity type and `Id`; the cursor stays and the row is never skipped.
+- The job logs the count per entity type and, once complete, that `Encryption__PreviousSecrets` can be removed. Logs contain key ids, never secrets or personal data.
+- After migrations and before the server keys first load, each replica reads the row and stops with a critical error when `TargetKeyId` matches no configured secret, which means a wrong secret or one replaced without moving it to `PreviousSecrets`, or when the rotation is not complete and `PreviousSecrets` is empty. Without a row nothing is checked.
+- During a rolling update, replicas still on the old configuration cannot read records that new replicas or the job wrote with the new key. Restart all replicas together to avoid that window.
+- To abort, swap the values: `MasterSecret=<old>` and `PreviousSecrets__0=<new>`. The job then re-encrypts everything with the old key, also when it had not yet run with the new one.
 
 ## Database
 
@@ -214,7 +226,7 @@ Set the new value in `Encryption__MasterSecret` and move the old one to `Encrypt
 - The lock lasts 5 minutes and is renewed every minute while the job runs; a lost lease cancels the run. A finished run is due again after the job's interval, a failed one after 5 minutes, and a replica that stops releases its lease.
 - Time comes from the application clock, and the lock length absorbs clock differences between replicas.
 - Jobs start once the server keys are loaded. Failures are logged as warnings and leave `/health/ready` alone.
-- Intervals are fixed: token pruning hourly, key rotation and log retention daily.
+- Intervals are fixed: token pruning and secret rotation hourly, key rotation and log retention daily.
 - Token pruning removes tokens and ad-hoc authorizations that are no longer valid and older than a day, through OpenIddict's managers, and user tokens that expired more than a day ago, in batches of 1,000 through a repository. Permanent consents stay.
 
 ## Bootstrap and Admin API
