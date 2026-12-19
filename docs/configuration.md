@@ -65,6 +65,7 @@ Behind a TLS proxy, `Proxy__KnownNetworks__N` is required too: see [Proxy](#prox
 | Key | Default | Allowed | Description |
 |---|---|---|---|
 | `Encryption__MasterSecret` | none, required | at least 32 bytes in UTF-8 | The root of every encryption and blind index key. `openssl rand -hex 32` makes a suitable value of 64 characters. Losing it makes personal data and server keys unrecoverable |
+| `Encryption__PreviousSecrets__N` | empty | at least 32 bytes in UTF-8, unique, not equal to `Encryption__MasterSecret` | Replaced master secrets that still decrypt and find records while the `secret-rotation` job re-encrypts them. To rotate, set the new value in `Encryption__MasterSecret` and move the old one here; remove it once the job logs that it can go. See [Secret rotation](design.md#secret-rotation) |
 
 ## Cache
 
