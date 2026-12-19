@@ -38,16 +38,25 @@ public static class BlindIndexExtensions
         return entity.HasIndex(indexName);
     }
 
-    /// <summary>A filter matching the entity whose blind indexed property equals the value.</summary>
+    /// <summary>A filter matching the entity whose blind indexed property equals the value under any configured key.</summary>
     internal static Expression<Func<TEntity, bool>> BlindIndexEquals<TEntity>(
         IModel model, IBlindIndexer indexer, string sourceProperty, string value)
         where TEntity : class
     {
         var source = model.FindEntityType(typeof(TEntity))!.FindProperty(sourceProperty)!;
         var indexName = IndexPropertyName(source);
-        var index = Compute(indexer, source, value);
+        var (context, normalized) = Prepare(source, value);
+        var indexes = indexer.ComputeAll(normalized, context);
 
-        return entity => EF.Property<string>(entity, indexName) == index;
+        if (indexes.Count == 1)
+        {
+            var index = indexes[0];
+
+            return entity => EF.Property<string>(entity, indexName) == index;
+        }
+
+        // Records not yet re-encrypted after a secret rotation still carry an index under a previous key.
+        return entity => indexes.Contains(EF.Property<string>(entity, indexName));
     }
 
     internal static bool HasBlindIndex(IReadOnlyProperty property) => property.FindAnnotation(ContextAnnotation) is not null;
@@ -56,10 +65,17 @@ public static class BlindIndexExtensions
 
     internal static string Compute(IBlindIndexer indexer, IReadOnlyProperty source, string value)
     {
+        var (context, normalized) = Prepare(source, value);
+
+        return indexer.Compute(normalized, context);
+    }
+
+    private static (string Context, string Normalized) Prepare(IReadOnlyProperty source, string value)
+    {
         var context = (string)source.FindAnnotation(ContextAnnotation)!.Value!;
         var normalization = Enum.Parse<BlindIndexNormalization>((string)source.FindAnnotation(NormalizationAnnotation)!.Value!);
 
-        return indexer.Compute(Normalize(value, normalization), context);
+        return (context, Normalize(value, normalization));
     }
 
     private static string Normalize(string value, BlindIndexNormalization normalization) => normalization switch

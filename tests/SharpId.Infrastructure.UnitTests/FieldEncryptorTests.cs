@@ -71,7 +71,7 @@ public sealed class FieldEncryptorTests
         var ciphertext = Convert.FromBase64String(_encryptor.Encrypt("ada@example.com", Context));
 
         Assert.Equal(1, ciphertext[0]);
-        Assert.Equal(keys.Id.ToArray(), ciphertext[1..(1 + DerivedKeys.IdSize)]);
+        Assert.Equal(keys.Current.Id.ToArray(), ciphertext[1..(1 + DerivedKeys.IdSize)]);
     }
 
     [Fact]

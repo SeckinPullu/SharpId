@@ -66,6 +66,10 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["MasterSecret must be at least 32 bytes."], With((MasterSecretKey, Secret)));
 
     [Fact]
+    public Task A_short_previous_secret_stops_startup_without_echoing_it() =>
+        AssertStartupFailsAsync(["PreviousSecrets:0 must be at least 32 bytes."], With(("Encryption__PreviousSecrets__0", Secret)));
+
+    [Fact]
     public Task An_issuer_with_a_path_stops_startup() =>
         AssertStartupFailsAsync(["Issuer must be a root URL without a path."], With((IssuerKey, "https://example.com/auth")));
 

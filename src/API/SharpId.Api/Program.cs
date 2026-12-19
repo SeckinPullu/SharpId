@@ -11,7 +11,8 @@ try
 
     await app.RunAsync();
 
-    return 0;
+    // A service that stops the host for an unrecoverable reason after startup sets a non-zero code.
+    return Environment.ExitCode;
 }
 catch (Exception exception) when (exception is not HostAbortedException)
 {

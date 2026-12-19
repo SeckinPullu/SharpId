@@ -60,6 +60,10 @@ _Avoid_: PII, sensitive fields
 The configured root value that all encryption and blind index keys derive from.
 _Avoid_: Encryption key, password
 
+**Secret rotation**:
+Replacing the master secret: the old value moves to the previous secrets, which still decrypt and find records, while a background job re-encrypts every record with the new one.
+_Avoid_: Key rotation, re-keying
+
 **Server key**:
 A signing or encryption key the OpenID Connect server keeps in the database, encrypted with the master secret.
 _Avoid_: Certificate, JWK

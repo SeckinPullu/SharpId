@@ -6,11 +6,12 @@ namespace SharpId.Infrastructure.BackgroundJobs;
 
 public static class BackgroundJobRegistration
 {
-    /// <summary>Registers token pruning, key rotation and log retention, each under its own lease.</summary>
+    /// <summary>Registers token pruning, key rotation, secret rotation and log retention, each under its own lease.</summary>
     public static IServiceCollection AddBackgroundJobs(this IServiceCollection services) =>
         services
             .AddBackgroundJob<TokenPruningJob>()
             .AddBackgroundJob<KeyRotationJob>()
+            .AddBackgroundJob<SecretRotationJob>()
             .AddBackgroundJob<LogRetentionJob>();
 
     /// <summary>Runs <typeparamref name="TJob"/> on every replica's schedule, one replica at a time.</summary>

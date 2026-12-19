@@ -37,6 +37,8 @@ public static class PersistenceRegistration
         services.AddScoped<IUserTokenRepository, UserTokenRepository>();
         services.AddScoped<IServerKeyRepository, ServerKeyRepository>();
         services.AddScoped<ILogEntryRepository, LogEntryRepository>();
+        services.AddScoped<ISecretRotationRepository, SecretRotationRepository>();
+        services.AddScoped<IEncryptedDataRepository, EncryptedDataRepository>();
         services.AddHostedService<DatabaseMigrationService>();
 
         return services;

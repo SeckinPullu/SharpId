@@ -56,6 +56,31 @@ public abstract class DatabaseFixture(IDatabaseContainer container) : IAsyncLife
         return value is null or DBNull ? default : (T)Convert.ChangeType(value, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Every row of the query, with database nulls as null.</summary>
+    public async Task<List<object?[]>> RowsAsync(string connectionString, string sql)
+    {
+        await using var connection = CreateConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<object?[]>();
+
+        while (await reader.ReadAsync())
+        {
+            var row = new object?[reader.FieldCount];
+
+            for (var index = 0; index < row.Length; index++)
+            {
+                row[index] = reader.IsDBNull(index) ? null : reader.GetValue(index);
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
     public async Task ExecuteAsync(string connectionString, string sql)
     {
         await using var connection = CreateConnection(connectionString);

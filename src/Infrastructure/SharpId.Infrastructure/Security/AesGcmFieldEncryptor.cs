@@ -21,10 +21,10 @@ internal sealed class AesGcmFieldEncryptor(DerivedKeys keys) : IFieldEncryptor
         var plain = StrictText.Encode(plaintext);
         var output = new byte[Overhead + plain.Length];
         output[0] = FormatVersion;
-        keys.Id.CopyTo(output.AsSpan(1));
+        keys.Current.Id.CopyTo(output.AsSpan(1));
         RandomNumberGenerator.Fill(output.AsSpan(HeaderSize, NonceSize));
 
-        using var aes = new AesGcm(keys.EncryptionKey, TagSize);
+        using var aes = new AesGcm(keys.Current.EncryptionKey, TagSize);
         aes.Encrypt(
             output.AsSpan(HeaderSize, NonceSize),
             plain,
@@ -47,14 +47,12 @@ internal sealed class AesGcmFieldEncryptor(DerivedKeys keys) : IFieldEncryptor
             throw new CryptographicException(UnsupportedFormat);
         }
 
-        if (!data.AsSpan(1, DerivedKeys.IdSize).SequenceEqual(keys.Id))
-        {
-            throw new CryptographicException("The value was encrypted with an unknown key.");
-        }
+        var key = keys.Find(data.AsSpan(1, DerivedKeys.IdSize))
+            ?? throw new CryptographicException("The value was encrypted with an unknown key.");
 
         var plain = new byte[data.Length - Overhead];
 
-        using var aes = new AesGcm(keys.EncryptionKey, TagSize);
+        using var aes = new AesGcm(key.EncryptionKey, TagSize);
         aes.Decrypt(
             data.AsSpan(HeaderSize, NonceSize),
             data.AsSpan(HeaderSize + NonceSize, plain.Length),

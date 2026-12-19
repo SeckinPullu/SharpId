@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="NSubstitute" />
     <ProjectReference Include="..\..\src\Infrastructure\SharpId.Infrastructure\SharpId.Infrastructure.csproj" />
   </ItemGroup>

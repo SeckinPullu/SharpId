@@ -1,12 +1,15 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using SharpId.Infrastructure.Security;
 
 namespace SharpId.Infrastructure.OpenIdConnect;
 
 /// <summary>Loads the server keys at startup, retrying while the database is not ready, and refreshes them every hour.</summary>
 internal sealed class ServerKeyLoader(
     ServerKeyRefresher refresher,
+    SecretRotationGuard guard,
     ServerKeyRing ring,
+    IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
     ILogger<ServerKeyLoader> logger) : IHostedService, IDisposable
 {
@@ -17,7 +20,9 @@ internal sealed class ServerKeyLoader(
 
     private readonly CancellationTokenSource _stopping = new();
     private Task? _running;
+    private bool _secretsVerified;
 
+    /// <exception cref="SecretMismatchException">The configured secrets cannot read the stored data, which stops startup.</exception>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         // Runs after the migration service, so the first attempt usually succeeds before requests arrive.
@@ -48,7 +53,19 @@ internal sealed class ServerKeyLoader(
                 return;
             }
 
-            await TryLoadAsync(attempt, stoppingToken);
+            try
+            {
+                await TryLoadAsync(attempt, stoppingToken);
+            }
+            // The database answered only after startup; the replica must still not serve or rotate with the wrong secrets.
+            catch (SecretMismatchException exception)
+            {
+                logger.LogCritical("SharpId is stopping: {Problem}", exception.Message);
+                Environment.ExitCode = 1;
+                lifetime.StopApplication();
+
+                return;
+            }
         }
 
         while (await DelayAsync(RefreshInterval, stoppingToken))
@@ -61,9 +78,17 @@ internal sealed class ServerKeyLoader(
     {
         try
         {
+            // Checked once per process: the secrets cannot change while it runs.
+            if (!_secretsVerified)
+            {
+                await guard.VerifyAsync(cancellationToken);
+                _secretsVerified = true;
+            }
+
             await refresher.RefreshAsync(cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not SecretMismatchException
+            && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             // The database may be unreachable or still missing its migrations.
             logger.LogWarning(exception, "Loading server keys failed on attempt {Attempt}; SharpId answers 503 until it succeeds", attempt);
