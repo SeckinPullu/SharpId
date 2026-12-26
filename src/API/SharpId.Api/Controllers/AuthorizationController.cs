@@ -151,7 +151,7 @@ public sealed class AuthorizationController(
         return SignOut(new AuthenticationProperties { RedirectUri = SessionCookie.LoginPath }, Scheme);
     }
 
-    // TokenService already refused user scopes while OpenIddict validated the request.
+    // TokenService already refused user-only scopes while OpenIddict validated the request.
     private SignInResult ExchangeClientCredentials(OpenIddictRequest request)
     {
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
@@ -187,6 +187,7 @@ public sealed class AuthorizationController(
         {
             ClientId = request.ClientId!,
             Scopes = [.. request.GetScopes()],
+            Resource = request.GetResources().SingleOrDefault(),
             Session = await SessionCookie.ReadAsync(HttpContext),
             Prompts = new RequestedPrompts(
                 None: request.HasPromptValue(PromptValues.None),

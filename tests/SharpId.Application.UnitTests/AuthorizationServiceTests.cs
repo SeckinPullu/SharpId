@@ -12,6 +12,7 @@ public sealed class AuthorizationServiceTests
 {
     private const string ClientId = "web";
     private const string ConsentId = "consent-1";
+    private const string Resource = "https://mcp.example.com/mcp";
 
     private static readonly DateTimeOffset Now = new(2026, 11, 13, 12, 0, 0, TimeSpan.Zero);
     private static readonly string[] Scopes = [StandardScopes.OpenId, StandardScopes.Email];
@@ -27,7 +28,7 @@ public sealed class AuthorizationServiceTests
         _users.FindWithRolesAsync(_user.Id, Arg.Any<CancellationToken>()).Returns(_user);
 
         // NSubstitute would otherwise answer an empty string, which reads as a remembered consent.
-        _consents.FindAsync(default, default!, default!, default).ReturnsForAnyArgs((string?)null);
+        _consents.FindAsync(default, default!, default!, default, default).ReturnsForAnyArgs((string?)null);
         UseClient(ConsentType.Explicit);
     }
 
@@ -83,7 +84,7 @@ public sealed class AuthorizationServiceTests
         var decision = await CreateService().GrantConsentAsync(request, Cancellation);
 
         Assert.Equal(new SignInRequired { EndSession = true }, decision);
-        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, Cancellation);
+        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, default, Cancellation);
     }
 
     [Fact]
@@ -170,8 +171,8 @@ public sealed class AuthorizationServiceTests
         var decision = await AuthorizeAsync(Request() with { Prompts = new(None: false, Login: false, Consent: true) });
 
         Assert.Null(Assert.IsType<AuthorizationApproved>(decision).Grant.ConsentId);
-        await _consents.DidNotReceiveWithAnyArgs().FindAsync(default, default!, default!, Cancellation);
-        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, Cancellation);
+        await _consents.DidNotReceiveWithAnyArgs().FindAsync(default, default!, default!, default, Cancellation);
+        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, default, Cancellation);
     }
 
     [Fact]
@@ -250,17 +251,39 @@ public sealed class AuthorizationServiceTests
         var decision = await AuthorizeAsync(Request() with { Prompts = new(None: false, Login: false, Consent: true) });
 
         Assert.IsType<ConsentRequired>(decision);
-        await _consents.DidNotReceiveWithAnyArgs().FindAsync(default, default!, default!, Cancellation);
+        await _consents.DidNotReceiveWithAnyArgs().FindAsync(default, default!, default!, default, Cancellation);
     }
 
     [Fact]
     public async Task Granting_consent_records_it_and_approves_under_it()
     {
-        _consents.GrantAsync(_user.Id, ClientId, Scopes, Arg.Any<CancellationToken>()).Returns(ConsentId);
+        _consents.GrantAsync(_user.Id, ClientId, Scopes, null, Arg.Any<CancellationToken>()).Returns(ConsentId);
 
         var decision = await CreateService().GrantConsentAsync(Request(), Cancellation);
 
         Assert.Equal(ConsentId, Assert.IsType<AuthorizationApproved>(decision).Grant.ConsentId);
+    }
+
+    [Fact]
+    public async Task A_consent_for_no_resource_or_another_one_does_not_cover_a_resource()
+    {
+        RememberConsent();
+        _consents.FindAsync(_user.Id, ClientId, Scopes, "https://other.example.com/mcp", Arg.Any<CancellationToken>()).Returns(ConsentId);
+
+        Assert.IsType<ConsentRequired>(await AuthorizeAsync(Request() with { Resource = Resource }));
+    }
+
+    [Fact]
+    public async Task Consent_is_recorded_and_found_for_the_requested_resource()
+    {
+        _consents.GrantAsync(_user.Id, ClientId, Scopes, Resource, Arg.Any<CancellationToken>()).Returns(ConsentId);
+        _consents.FindAsync(_user.Id, ClientId, Scopes, Resource, Arg.Any<CancellationToken>()).Returns(ConsentId);
+        var request = Request() with { Resource = Resource };
+
+        var granted = await CreateService().GrantConsentAsync(request, Cancellation);
+
+        Assert.Equal(ConsentId, Assert.IsType<AuthorizationApproved>(granted).Grant.ConsentId);
+        Assert.Equal(ConsentId, Assert.IsType<AuthorizationApproved>(await AuthorizeAsync(request)).Grant.ConsentId);
     }
 
     [Fact]
@@ -271,7 +294,7 @@ public sealed class AuthorizationServiceTests
         var decision = await CreateService().GrantConsentAsync(Request(), Cancellation);
 
         Assert.Equal(new SignInRequired { EndSession = true }, decision);
-        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, Cancellation);
+        await _consents.DidNotReceiveWithAnyArgs().GrantAsync(default, default!, default!, default, Cancellation);
     }
 
     [Fact]
@@ -304,7 +327,7 @@ public sealed class AuthorizationServiceTests
         _clients.FindAsync(ClientId, Arg.Any<CancellationToken>()).Returns(new ClientInfo(ClientId, "Web App", consentType));
 
     private void RememberConsent() =>
-        _consents.FindAsync(_user.Id, ClientId, Scopes, Arg.Any<CancellationToken>()).Returns(ConsentId);
+        _consents.FindAsync(_user.Id, ClientId, Scopes, null, Arg.Any<CancellationToken>()).Returns(ConsentId);
 
     private AuthorizationService CreateService() =>
         new(_users, _clients, _consents, _scopes, new FixedTimeProvider(Now), NullLogger<AuthorizationService>.Instance);

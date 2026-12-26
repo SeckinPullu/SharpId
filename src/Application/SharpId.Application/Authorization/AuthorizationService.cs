@@ -41,7 +41,7 @@ public sealed class AuthorizationService(
 
         var consentId = request.Prompts.Consent
             ? null
-            : await consents.FindAsync(user.Id, client.ClientId, request.Scopes, cancellationToken);
+            : await consents.FindAsync(user.Id, client.ClientId, request.Scopes, request.Resource, cancellationToken);
 
         if (consentId is not null)
         {
@@ -70,7 +70,7 @@ public sealed class AuthorizationService(
             return new SignInRequired { EndSession = request.Session is not null };
         }
 
-        var consentId = await consents.GrantAsync(user.Id, client.ClientId, request.Scopes, cancellationToken);
+        var consentId = await consents.GrantAsync(user.Id, client.ClientId, request.Scopes, request.Resource, cancellationToken);
         logger.LogInformation("User {UserId} granted consent to client {ClientId}", user.Id, client.ClientId);
 
         return Approve(user, client, request, consentId);

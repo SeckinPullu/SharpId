@@ -9,6 +9,9 @@ public sealed record AuthorizationRequest
 
     public required IReadOnlyCollection<string> Scopes { get; init; }
 
+    /// <summary>The one resource the tokens are for, or null when the client named none.</summary>
+    public string? Resource { get; init; }
+
     /// <summary>The signed-in user, or null without a session.</summary>
     public UserSession? Session { get; init; }
 

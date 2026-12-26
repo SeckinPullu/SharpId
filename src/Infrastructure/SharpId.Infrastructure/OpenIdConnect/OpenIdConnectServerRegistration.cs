@@ -46,12 +46,17 @@ public static class OpenIdConnectServerRegistration
 
                 // Resource servers validate access tokens with JWKS alone.
                 server.DisableAccessTokenEncryption();
+
+                // Resources come from the stored scopes, so the handlers below decide instead of a static list and client permissions.
+                server.DisableResourceValidation().IgnoreResourcePermissions();
+                server.AddEventHandler(ValidateRequestedResource.AuthorizationDescriptor);
+                server.AddEventHandler(ValidateRequestedResource.TokenDescriptor);
                 server.AddEventHandler(UseIssuerForDiscovery.Descriptor);
                 server.AddEventHandler(SendEndSessionErrorsToLogin.Descriptor);
                 server.AddEventHandler(LogRefreshTokenReuse.Descriptor);
-                server.AddEventHandler(RejectUserScopesForClientCredentials.Descriptor);
+                server.AddEventHandler(RejectUserOnlyScopesForClientCredentials.Descriptor);
                 server.AddEventHandler(RejectAdminScopeForUsers.Descriptor);
-                server.AddEventHandler(AttachResourcesFromScopes.Descriptor);
+                server.AddEventHandler(AttachResources.Descriptor);
 
                 server.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()

@@ -128,6 +128,9 @@ def login(args) -> None:
     }
     if args.prompt:
         query["prompt"] = args.prompt
+    # Sent to both endpoints, as MCP clients do.
+    resource = {"resource": args.resource} if args.resource else {}
+    query.update(resource)
     url = f"{ISSUER}/connect/authorize?{urllib.parse.urlencode(query)}"
     open_browser(url, args)
 
@@ -144,21 +147,25 @@ def login(args) -> None:
         "redirect_uri": REDIRECT_URI,
         "client_id": WEB_CLIENT,
         "code_verifier": verifier,
+        **resource,
     })
     print_token_response(status, body)
     if status == 200:
         save_tokens(body)
 
 
-def refresh(_args) -> None:
+def refresh(args) -> None:
     tokens = load_tokens()
     if "refresh_token" not in tokens:
         sys.exit("No refresh token; log in with the offline_access scope.")
-    status, body = request(f"{ISSUER}/connect/token", {
+    form = {
         "grant_type": "refresh_token",
         "refresh_token": tokens["refresh_token"],
         "client_id": WEB_CLIENT,
-    })
+    }
+    if args.resource:
+        form["resource"] = args.resource
+    status, body = request(f"{ISSUER}/connect/token", form)
     print_token_response(status, body)
     if status == 200:
         body["previous_refresh_token"] = tokens["refresh_token"]
@@ -192,6 +199,8 @@ def service(args) -> None:
     form = {"grant_type": "client_credentials", "client_id": SERVICE_CLIENT, "client_secret": args.secret}
     if args.scope:
         form["scope"] = args.scope
+    if args.resource:
+        form["resource"] = args.resource
     print_token_response(*request(f"{ISSUER}/connect/token", form))
 
 
@@ -244,9 +253,13 @@ def main() -> None:
     command = commands.add_parser("login", help="Authorization Code with PKCE as sharpid-web")
     command.add_argument("--scope", default="openid profile email phone offline_access")
     command.add_argument("--prompt", help="for example consent or login")
+    command.add_argument("--resource", help="the URL of the API the tokens are for")
     command.set_defaults(run=login)
 
-    commands.add_parser("refresh", help="Redeem the saved refresh token").set_defaults(run=refresh)
+    command = commands.add_parser("refresh", help="Redeem the saved refresh token")
+    command.add_argument("--resource", help="the URL of the API the tokens are for")
+    command.set_defaults(run=refresh)
+
     commands.add_parser("reuse", help="Replay the previous refresh token").set_defaults(run=reuse)
     commands.add_parser("userinfo", help="Call userinfo with the saved access token").set_defaults(run=userinfo)
     commands.add_parser("logout", help="End the session in the browser").set_defaults(run=logout)
@@ -254,6 +267,7 @@ def main() -> None:
 
     command = commands.add_parser("service", help="Client Credentials as sharpid-service")
     command.add_argument("--scope")
+    command.add_argument("--resource", help="the URL of the API the token is for")
     command.add_argument("--secret", default=SERVICE_SECRET)
     command.set_defaults(run=service)
 

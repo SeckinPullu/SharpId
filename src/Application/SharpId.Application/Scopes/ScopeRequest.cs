@@ -11,8 +11,11 @@ public sealed record ScopeRequest
 
     public string? Description { get; init; }
 
-    /// <summary>The audiences of access tokens that grant this scope.</summary>
+    /// <summary>The audiences of access tokens that grant this scope: names, or the APIs' https URLs.</summary>
     public IReadOnlyList<string>? Resources { get; init; }
+
+    /// <summary>True when only a user can grant the scope, so client credentials cannot request it; false when left out.</summary>
+    public bool UserOnly { get; init; }
 
     internal ScopeDto ToDto() => new()
     {
@@ -20,5 +23,6 @@ public sealed record ScopeRequest
         DisplayName = Normalized.Text(DisplayName),
         Description = Normalized.Text(Description),
         Resources = Normalized.Names(Resources),
+        UserOnly = UserOnly,
     };
 }

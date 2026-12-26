@@ -6,12 +6,10 @@ using SharpId.Application.Options;
 
 namespace SharpId.Application.Clients;
 
-/// <summary>Checks a client on its own; whether its scopes exist is checked by <see cref="ClientService"/>.</summary>
+/// <summary>Checks a client on its own; its stored scopes are checked by <see cref="ClientService"/>.</summary>
 internal sealed class ClientRequestValidator : AbstractValidator<ClientRequest>
 {
     public const int MaxDisplayNameLength = 200;
-
-    private static readonly string[] UserScopes = [.. StandardScopes.All];
 
     public ClientRequestValidator(ServerOptions server)
     {
@@ -59,10 +57,9 @@ internal sealed class ClientRequestValidator : AbstractValidator<ClientRequest>
 
         // A client acting for itself has no user whose data these scopes would release.
         RuleFor(request => request)
-            .Must(request => Has(request, GrantTypes.AuthorizationCode) || !(request.Scopes ?? []).Intersect(UserScopes).Any())
+            .Must(request => Has(request, GrantTypes.AuthorizationCode) || !(request.Scopes ?? []).Intersect(StandardScopes.All).Any())
             .OverridePropertyName(nameof(ClientRequest.Scopes))
-            .WithErrorCode(ClientErrors.InvalidCode)
-            .WithMessage($"Without the authorization code grant a client cannot have {string.Join(", ", UserScopes)}.");
+            .WithErrorCode(ClientErrors.InvalidCode).WithMessage(ClientErrors.UserOnlyScopes(StandardScopes.All).Message);
 
         RuleForEach(request => request.Scopes)
             .Cascade(CascadeMode.Stop)

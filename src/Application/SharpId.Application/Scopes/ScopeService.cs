@@ -19,6 +19,7 @@ public sealed class ScopeService(
             Name = name,
             DisplayName = name,
             Description = StandardScopes.Describe(name).Description,
+            UserOnly = true,
             BuiltIn = true,
         }),
         new ScopeDto

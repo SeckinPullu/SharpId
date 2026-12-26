@@ -10,8 +10,11 @@ public interface IScopeRegistry
 
     Task<Page<ScopeDto>> ListAsync(PageRequest page, CancellationToken cancellationToken = default);
 
-    /// <summary>The names in <paramref name="names"/> that no stored scope has.</summary>
-    Task<IReadOnlyList<string>> FindMissingAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default);
+    /// <summary>The stored scopes among <paramref name="names"/>, as they are now.</summary>
+    Task<IReadOnlyList<ScopeDto>> FindManyAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default);
+
+    /// <summary>True when a stored scope lists exactly this resource.</summary>
+    Task<bool> HasResourceAsync(string resource, CancellationToken cancellationToken = default);
 
     /// <summary>False when a scope with the same name exists, including one created concurrently.</summary>
     Task<bool> TryCreateAsync(ScopeDto scope, CancellationToken cancellationToken = default);
