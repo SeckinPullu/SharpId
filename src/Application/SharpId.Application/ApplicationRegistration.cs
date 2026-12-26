@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SharpId.Application.Authorization;
 using SharpId.Application.Bootstrap;
+using SharpId.Application.ClientMetadata;
 using SharpId.Application.Clients;
 using SharpId.Application.Roles;
 using SharpId.Application.Scopes;
@@ -34,6 +35,9 @@ public static class ApplicationRegistration
         services.AddScoped<TokenService>();
         services.AddScoped<ResourceService>();
         services.AddScoped<ClientService>();
+
+        // One instance for the process, so simultaneous requests for a client share one fetch.
+        services.AddSingleton<ClientMetadataService>();
         services.AddScoped<ScopeService>();
         services.AddScoped<BootstrapService>();
         services.AddScoped<RoleService>();

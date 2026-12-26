@@ -50,6 +50,14 @@ public sealed class StartupFailureTests
         AssertStartupFailsAsync(["Database:Provider"], With((ProviderKey, "Oracle")));
 
     [Fact]
+    public Task Client_metadata_without_an_allowed_host_stops_startup() =>
+        AssertStartupFailsAsync(["AllowedHosts needs at least one host"], With(("ClientMetadata:Enabled", "true")));
+
+    [Fact]
+    public Task A_reserved_scope_for_metadata_clients_stops_startup() =>
+        AssertStartupFailsAsync(["'sharpid.admin' is reserved"], With(("ClientMetadata:AllowedScopes:0", "sharpid.admin")));
+
+    [Fact]
     public Task Malformed_postgresql_connection_string_stops_startup_without_echoing_it() =>
         AssertStartupFailsAsync(
             ["ConnectionString is not a valid PostgreSql connection string."],

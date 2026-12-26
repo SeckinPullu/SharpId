@@ -119,6 +119,16 @@ What exists from the first start. Declared clients and scopes are created when m
 | `Bootstrap__Scopes__N__Resources__N` | none | as scope names, not `sharpid`, or an absolute `https` URL of at most 500 characters without a fragment | The `aud` of access tokens granting the scope. Kept exactly as written; `http` URLs need a loopback host and `Server__RequireHttps` off |
 | `Bootstrap__Scopes__N__UserOnly` | `false` | `true`, `false` | `true` refuses the scope for Client Credentials. Applies only when the scope is created; change a stored scope through the Admin API |
 
+## Client metadata documents
+
+Lets clients sign users in with the https URL of their metadata document as `client_id`, as AI clients do. SharpId fetches the document itself, directly and without the system proxy, so it needs outbound HTTPS to the allowed hosts.
+
+| Key | Default | Allowed | Description |
+|---|---|---|---|
+| `ClientMetadata__Enabled` | `false` | `true`, `false` | While off, a `client_id` that is a URL is refused, stored clients included |
+| `ClientMetadata__AllowedHosts__N` | none | a lowercase host such as `claude.ai`, or `host:port` | Hosts a `client_id` may name, compared exactly: subdomains need their own entry, and without a port only 443 is allowed. At least one is required while enabled. Hosts on private or other special-use addresses are always refused |
+| `ClientMetadata__AllowedScopes__N` | none | scope names, not starting with `sharpid.` | Scopes these clients may request besides `offline_access`. List `openid` too for an `id_token` |
+
 ## Registration
 
 | Key | Default | Allowed | Description |
@@ -148,8 +158,10 @@ Per client IP and per replica.
 | `RateLimiting__Enabled` | `true` | `true`, `false` | |
 | `RateLimiting__Account__PermitLimit` | `20` | `1` to `10000` | Requests per window to the account forms and `/account/validate-email` |
 | `RateLimiting__Account__Window` | `00:01:00` | `00:00:01` to `01:00:00` | |
-| `RateLimiting__Token__PermitLimit` | `120` | `1` to `10000` | Requests per window to `/connect/token` |
+| `RateLimiting__Token__PermitLimit` | `120` | `1` to `10000` | Requests per window to `/connect/token`. Raise it for hosted AI clients, which call from a few shared addresses: 120 a minute carry roughly 1,800 concurrently active users per address with 15-minute access tokens |
 | `RateLimiting__Token__Window` | `00:01:00` | `00:00:01` to `01:00:00` | |
+| `RateLimiting__ClientMetadata__PermitLimit` | `10` | `1` to `10000` | Metadata documents the authorize endpoint fetches per window for clients without a usable stored copy |
+| `RateLimiting__ClientMetadata__Window` | `00:01:00` | `00:00:01` to `01:00:00` | |
 
 ## Email
 

@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SharpId.Application.Abstractions.Authorization;
+using SharpId.Application.Abstractions.ClientMetadata;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Authorization;
+using SharpId.Application.ClientMetadata;
 using SharpId.Application.Scopes;
 using SharpId.Domain.Entities;
 
@@ -21,6 +23,7 @@ public sealed class AuthorizationServiceTests
     private readonly IClientDirectory _clients = Substitute.For<IClientDirectory>();
     private readonly IConsentStore _consents = Substitute.For<IConsentStore>();
     private readonly IScopeDirectory _scopes = Substitute.For<IScopeDirectory>();
+    private readonly IMetadataClientStore _metadataClients = Substitute.For<IMetadataClientStore>();
     private readonly User _user = TestUsers.With("Ada", "Lovelace");
 
     public AuthorizationServiceTests()
@@ -313,6 +316,33 @@ public sealed class AuthorizationServiceTests
         Assert.Null(await CreateService().GetUserInfoAsync(_user.Id, Scopes, Cancellation));
     }
 
+    [Fact]
+    public async Task Consent_for_a_registered_client_names_no_origin()
+    {
+        var decision = await AuthorizeAsync(Request() with { RedirectUri = "https://app.example.com/callback" });
+
+        Assert.Null(Assert.IsType<ConsentRequired>(decision).Origin);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:3118/callback", "localhost", true, "http://localhost/callback", "http://127.0.0.1/callback")]
+    [InlineData("https://app.example.com/callback", "app.example.com", false, "https://app.example.com/callback", "http://localhost/callback")]
+    [InlineData("https://bücher.example/callback", "xn--bcher-kva.example", false, "https://bücher.example/callback")]
+    [InlineData(null, "app.example.com", false, "https://app.example.com/callback")]
+    public async Task Consent_for_a_metadata_client_shows_its_stored_name_and_the_hosts(
+        string? requested, string redirectHost, bool loopbackOnly, params string[] redirectUris)
+    {
+        const string clientId = "https://client.example.com/oauth/client-metadata";
+        _clients.FindAsync(clientId, Arg.Any<CancellationToken>()).Returns(new ClientInfo(clientId, "Older Name", ConsentType.Explicit));
+        _metadataClients.FindAsync(clientId, Arg.Any<CancellationToken>())
+            .Returns(new StoredMetadataClient(new ClientMetadataDocument("Example Assistant", redirectUris, IsNative: true), Now, Now));
+
+        var decision = Assert.IsType<ConsentRequired>(await AuthorizeAsync(Request() with { ClientId = clientId, RedirectUri = requested }));
+
+        Assert.Equal("Example Assistant", decision.ClientDisplayName);
+        Assert.Equal(new MetadataClientOrigin("client.example.com", redirectHost, loopbackOnly), decision.Origin);
+    }
+
     private AuthorizationRequest Request() => new()
     {
         ClientId = ClientId,
@@ -330,7 +360,7 @@ public sealed class AuthorizationServiceTests
         _consents.FindAsync(_user.Id, ClientId, Scopes, null, Arg.Any<CancellationToken>()).Returns(ConsentId);
 
     private AuthorizationService CreateService() =>
-        new(_users, _clients, _consents, _scopes, new FixedTimeProvider(Now), NullLogger<AuthorizationService>.Instance);
+        new(_users, _clients, _consents, _scopes, _metadataClients, new FixedTimeProvider(Now), NullLogger<AuthorizationService>.Instance);
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {

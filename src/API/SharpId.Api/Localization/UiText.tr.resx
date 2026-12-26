@@ -159,6 +159,18 @@
   <data name="Consent.Deny" xml:space="preserve">
     <value>Reddet</value>
   </data>
+  <data name="Consent.UnverifiedName" xml:space="preserve">
+    <value>“{0}”, uygulamanın kendisine verdiği addır ve kimse tarafından doğrulanmamıştır. Bunun yerine şu adreslere güvenin:</value>
+  </data>
+  <data name="Consent.ClientHost" xml:space="preserve">
+    <value>Uygulamayı yayımlayan:</value>
+  </data>
+  <data name="Consent.RedirectHost" xml:space="preserve">
+    <value>İzin verdikten sonra yönlendirileceğiniz adres:</value>
+  </data>
+  <data name="Consent.LoopbackWarning" xml:space="preserve">
+    <value>Bu oturum açma isteğini bu bilgisayardaki herhangi bir program alıyor olabilir. Yalnızca kendiniz başlattıysanız devam edin.</value>
+  </data>
   <data name="Scope.openid" xml:space="preserve">
     <value>Oturum açtığınızda kim olduğunuzu bilmek</value>
   </data>
@@ -263,6 +275,15 @@
   </data>
   <data name="TooManyAttempts.Text" xml:space="preserve">
     <value>Çok fazla deneme yapıldı. Bir dakika sonra yeniden deneyin.</value>
+  </data>
+  <data name="AuthorizationError.Title" xml:space="preserve">
+    <value>Bu oturum açma isteği sürdürülemiyor</value>
+  </data>
+  <data name="AuthorizationError.Text" xml:space="preserve">
+    <value>Uygulamaya dönüp yeniden deneyin. Sorun sürerse aşağıdaki ayrıntıları uygulamanın destek ekibine iletin.</value>
+  </data>
+  <data name="AuthorizationError.TryLater" xml:space="preserve">
+    <value>Uygulamaya dönüp birkaç dakika sonra yeniden deneyin.</value>
   </data>
   <data name="Error.user.not_found" xml:space="preserve">
     <value>Kullanıcı bulunamadı.</value>

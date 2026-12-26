@@ -5,6 +5,7 @@ using OpenIddict.Server;
 using OpenIddict.Server.AspNetCore;
 using OpenIddict.Validation.AspNetCore;
 using SharpId.Application.Abstractions.Authorization;
+using SharpId.Application.Abstractions.ClientMetadata;
 using SharpId.Application.Authorization;
 using SharpId.Application.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -52,6 +53,17 @@ public static class OpenIdConnectServerRegistration
                 server.AddEventHandler(ValidateRequestedResource.AuthorizationDescriptor);
                 server.AddEventHandler(ValidateRequestedResource.TokenDescriptor);
                 server.AddEventHandler(UseIssuerForDiscovery.Descriptor);
+                server.AddEventHandler(AdvertisePublicClients.Descriptor);
+
+                // OpenIddict knows registered clients only, so these fetch, check and answer for metadata clients.
+                server.AddEventHandler(ResolveMetadataClient.AuthorizationDescriptor);
+                server.AddEventHandler(ResolveMetadataClient.TokenDescriptor);
+                server.AddEventHandler(SetMetadataClientErrorStatus.AuthorizationDescriptor);
+                server.AddEventHandler(SetMetadataClientErrorStatus.TokenDescriptor);
+                server.RemoveEventHandler(OpenIddictServerHandlers.Authentication.ValidateScopePermissions.Descriptor);
+                server.RemoveEventHandler(OpenIddictServerHandlers.Exchange.ValidateScopePermissions.Descriptor);
+                server.AddEventHandler(ValidateClientScopes.AuthorizationDescriptor);
+                server.AddEventHandler(ValidateClientScopes.TokenDescriptor);
                 server.AddEventHandler(SendEndSessionErrorsToLogin.Descriptor);
                 server.AddEventHandler(LogRefreshTokenReuse.Descriptor);
                 server.AddEventHandler(RejectUserOnlyScopesForClientCredentials.Descriptor);
@@ -84,6 +96,7 @@ public static class OpenIdConnectServerRegistration
         services.AddScoped<IConsentStore, OpenIddictConsentStore>();
         services.AddScoped<IUserGrantStore, OpenIddictUserGrantStore>();
         services.AddScoped<IClientRegistry, OpenIddictClientRegistry>();
+        services.AddSingleton<IMetadataClientStore, OpenIddictMetadataClientStore>();
         services.AddScoped<IScopeRegistry, OpenIddictScopeRegistry>();
         services.AddScoped<IScopeDirectory, OpenIddictScopeDirectory>();
 

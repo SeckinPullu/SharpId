@@ -16,6 +16,7 @@ It is built on [OpenIddict](https://documentation.openiddict.com) and ASP.NET Co
 |---|---|
 | Protocol | Authorization Code with mandatory PKCE (`S256`), refresh token rotation with reuse detection, Client Credentials, discovery, `userinfo`, end session |
 | Tokens | Signed JWT access tokens (RS256) that APIs validate offline through JWKS; `aud` from API scopes or the requested `resource` (RFC 8707), `role` from user roles |
+| AI clients | MCP clients such as Claude sign users in without being registered, through client ID metadata documents from hosts you allow |
 | Users | Registration, login, logout, email confirmation, password reset, account lockout, roles |
 | MFA | TOTP authenticator apps (RFC 6238) with QR enrollment and one-time recovery codes; `amr` in the `id_token` |
 | Login UI | Server-rendered pages in English and Turkish, with your product name, logo, favicon and accent colors |
@@ -66,6 +67,7 @@ flowchart LR
    - [Building the image from source](#building-the-image-from-source)
 5. [Configuration](#configuration)
 6. [Clients and scopes](#clients-and-scopes)
+   - [Connecting MCP and other AI clients](#connecting-mcp-and-other-ai-clients)
 7. [Usage guide](#usage-guide)
    - [Endpoints](#endpoints)
    - [Flows](#flows)
@@ -102,7 +104,8 @@ flowchart LR
 |---|---|
 | **Deployment** | One running SharpId installation with its own database and user pool |
 | **User** | A person who signs in through SharpId |
-| **Client** | An application registered with SharpId that requests tokens. `Public` clients (SPAs, mobile apps) have no secret and rely on PKCE; `Confidential` clients (server-side apps, services) have a secret |
+| **Client** | An application known to SharpId that requests tokens. `Public` clients (SPAs, mobile apps) have no secret and rely on PKCE; `Confidential` clients (server-side apps, services) have a secret |
+| **Metadata client** | A client nobody registered: its `client_id` is the URL of a document that describes it, fetched from a host you allow. AI clients work this way |
 | **Scope** | A permission a client asks for. `openid`, `profile`, `email`, `phone` and `offline_access` are built in; you add API scopes such as `orders.read` |
 | **Resource** | The audience of an API, as a name or a URL. A scope lists resources, and access tokens that grant the scope carry them in `aud`, or only the one the client asked for with `resource` |
 | **Consent** | The user's approval of the scopes a client asks for. `Explicit` clients show a consent page once; `Implicit` (first-party) clients skip it |
@@ -581,10 +584,11 @@ Keys are written in environment variable form, `Section__Key`; the same key is `
 | Keys | `Keys__SigningCertificates__N__...` | [Mounted signing certificate](#signing-keys-and-certificates) |
 | Tokens | `Tokens__AuthorizationCodeLifetime`, `__AccessTokenLifetime`, `__RefreshTokenLifetime` | Lifetimes: 5 minutes, 15 minutes, 14 days by default |
 | Bootstrap | `Bootstrap__AdminClientSecret`, `__Clients__N__...`, `__Scopes__N__...` | Admin API; [declared clients and scopes](#declaring-clients-and-scopes-in-configuration) |
+| Client metadata | `ClientMetadata__Enabled`, `__AllowedHosts__N`, `__AllowedScopes__N` | [AI clients](#connecting-mcp-and-other-ai-clients) without registration, off by default |
 | Registration | `Registration__Enabled` | Self-service sign-up on or off |
 | Password hashing | `PasswordHashing__Iterations` | PBKDF2 iterations, 210,000 or more |
 | Lockout | `Lockout__MaxFailedAttempts`, `__Duration`, `__FailureWindow` | 5 attempts, 15 minutes, 1 hour window by default |
-| Rate limiting | `RateLimiting__Enabled`, `__Account__...`, `__Token__...` | 20 and 120 requests a minute per IP by default |
+| Rate limiting | `RateLimiting__Enabled`, `__Account__...`, `__Token__...`, `__ClientMetadata__...` | 20 and 120 requests and 10 metadata fetches a minute per IP by default |
 | Email | `Email__Provider`, `__RequireConfirmation`, `__From__...`, `__Smtp__...`, token lifetimes | [Email](#email) |
 | Branding | `Branding__Name`, `__LogoPath`, `__FaviconPath`, `__AccentColor`, `__AccentColorDark` | [Branding](#branding) |
 | Localization | `Localization__DefaultCulture` | `en` or `tr` |
@@ -634,7 +638,7 @@ Tokens__RefreshTokenLifetime=30.00:00:00
 
 ## Clients and scopes
 
-Every application that talks to SharpId is a **client**. You register clients either in configuration, which suits infrastructure-as-code, or through the [Admin API](#admin-api).
+Every application that talks to SharpId is a **client**. You register clients either in configuration, which suits infrastructure-as-code, or through the [Admin API](#admin-api). AI clients can [connect without registration](#connecting-mcp-and-other-ai-clients).
 
 ### Client fields
 
@@ -743,6 +747,45 @@ services:
 ```
 
 Generate client secrets with `openssl rand -hex 32`: hex secrets need no URL encoding in form posts or Basic authentication.
+
+### Connecting MCP and other AI clients
+
+An MCP server can use SharpId to sign its users in. AI clients that connect to it are not registered one by one: such a client sends an https URL as `client_id`, and SharpId reads its name and redirect URIs from the JSON document there (OAuth Client ID Metadata Document). You decide which hosts may do that and which scopes they get.
+
+```yaml
+services:
+  sharpid:
+    environment:
+      # The MCP server's scope. Its resource is the URL users enter in their AI client
+      Bootstrap__Scopes__0__Name: meetings.read
+      Bootstrap__Scopes__0__DisplayName: Read your meetings
+      Bootstrap__Scopes__0__Resources__0: https://mcp.example.com/mcp
+      Bootstrap__Scopes__0__UserOnly: "true"
+
+      # Clients whose client_id is a URL on claude.ai may sign users in
+      ClientMetadata__Enabled: "true"
+      ClientMetadata__AllowedHosts__0: claude.ai
+      ClientMetadata__AllowedScopes__0: openid
+      ClientMetadata__AllowedScopes__1: meetings.read
+
+      # Hosted AI clients call from a few shared addresses
+      RateLimiting__Token__PermitLimit: "1200"
+```
+
+The MCP server names `https://auth.example.com/` as its authorization server in its protected resource metadata, and accepts access tokens whose `aud` is `https://mcp.example.com/mcp`. Nothing else is needed. Known client IDs:
+
+| Client | `client_id` | Redirect URI |
+|---|---|---|
+| Claude on the web and desktop | `https://claude.ai/oauth/mcp-oauth-client-metadata` | `https://claude.ai/api/mcp/auth_callback` |
+| Claude Code | `https://claude.ai/oauth/claude-code-client-metadata` | a loopback address on any port |
+
+What to know:
+
+- **Hosts** are compared exactly, so list each subdomain. Removing a host, or turning the feature off, stops its clients with the restart, also those that signed users in before.
+- **Scopes**: these clients may request only the listed scopes and `offline_access`; anything else gives `invalid_scope`. After you remove a scope, a refresh token whose grant has it gives `invalid_grant`, also when the request names other scopes, and the client signs the user in again.
+- **Consent** is always asked. The page shows the host that publishes the client and the host the user is sent to, since the name is only the client's own claim. For a client that receives the sign-in on the user's computer it adds a warning.
+- **Updates**: SharpId fetches the document again when its HTTP cache headers say so, after 5 minutes at the earliest and 24 hours at the latest. While the host is unreachable, a client that worked before keeps working for 24 hours after the last successful fetch. A document that is gone or invalid stops its client at once, until it is valid again.
+- **Network**: SharpId fetches directly over HTTPS, without the system proxy, follows no redirects and never connects to private or other special-use addresses.
 
 ---
 
@@ -1762,7 +1805,7 @@ The token carries `aud` `sharpid` and the `sharpid.admin` scope, which only `sha
 
 | Method and path | Description |
 |---|---|
-| `GET /api/v1/clients` | List clients |
+| `GET /api/v1/clients` | List clients; those from a metadata document have `metadataClient: true` |
 | `GET /api/v1/clients/{clientId}` | Get a client |
 | `POST /api/v1/clients` | Create a client; a confidential client's secret is returned once |
 | `PUT /api/v1/clients/{clientId}` | Replace a client (`clientId` and `type` cannot change) |
@@ -1793,6 +1836,8 @@ The token carries `aud` `sharpid` and the `sharpid.admin` scope, which only `sha
 | `POST /api/v1/roles` | Create a role (`name`, `description`) |
 | `PUT /api/v1/roles/{name}` | Change a role's description |
 | `DELETE /api/v1/roles/{name}` | Delete a role and remove it from every user |
+
+A [metadata client](#connecting-mcp-and-other-ai-clients) has a URL as its ID, which goes into the path percent-encoded: `/api/v1/clients/https:%2F%2Fclient.example.com%2Foauth%2Fclient`. It can be read and deleted, while `PUT` and secret rotation answer 409 with `client.metadata_client`. A deleted one returns at its next sign-in; remove its host from `ClientMetadata__AllowedHosts` to block it. A proxy in front must pass `%2F` on unchanged.
 
 The Admin API cannot turn MFA on, mark an email confirmed, change or delete `sharpid-admin`, or grant `sharpid.admin` to another client.
 
@@ -2112,8 +2157,13 @@ Per client IP (IPv6 grouped by /64) and per replica, with sliding windows:
 |---|---|---|
 | `Account` | 20 requests a minute | POSTs of login, MFA, security page, register, forgot and reset password, confirm and resend, `/account/validate-email` |
 | `Token` | 120 requests a minute | `/connect/token` |
+| `ClientMetadata` | 10 fetches a minute | Metadata documents of [clients](#connecting-mcp-and-other-ai-clients) without a usable stored copy |
 
-Rejected requests get 429 with `Retry-After`. GET pages, authorize, `userinfo`, end session and the Admin API are not limited. The limits work only when `Proxy__KnownNetworks` lets SharpId see real client addresses.
+Rejected requests get 429 with `Retry-After`. GET pages, authorize apart from those fetches, `userinfo`, end session and the Admin API are not limited.
+
+Hosted AI clients call `/connect/token` for all their users from a few shared addresses, so raise `RateLimiting__Token__PermitLimit` for them. With 15-minute access tokens every active user refreshes about once in 15 minutes, so 120 requests a minute carry roughly 1,800 concurrently active users per address.
+
+The limits work only when `Proxy__KnownNetworks` lets SharpId see real client addresses.
 
 ### Hardening checklist
 
@@ -2194,11 +2244,15 @@ SELECT "Timestamp", "Level", "Message" FROM "Logs" ORDER BY "Timestamp" DESC LIM
 | `/health/ready` stays unhealthy | The database is unreachable or a migration is pending. Check the logs and `Database__ConnectionString` |
 | Client library says the issuer does not match | The issuer is `https://auth.example.com/` with a trailing slash. Configure it exactly so |
 | `redirect_uri` rejected | Redirect URIs match exactly: scheme, host, port, path and trailing slash. Register the exact URI |
-| `invalid_scope` | The client is not registered for the scope, the scope does not exist, a user-only scope was asked with Client Credentials, `sharpid.admin` was asked in the code flow, or an API scope does not list the requested `resource` |
+| `invalid_scope` | A metadata client asked for a scope that is not in `ClientMetadata__AllowedScopes`, the scope does not exist, a user-only scope was asked with Client Credentials, `sharpid.admin` was asked in the code flow, or an API scope does not list the requested `resource` |
 | `invalid_target` | No scope lists the `resource` exactly as sent (check the trailing slash), the request has more than one, none of its scopes belongs to it, or a code or refresh token was redeemed for another resource than it was granted for |
+| `invalid_request` saying the client may not use the scope | The registered client does not list the scope. Add it to the client's `scopes` |
 | `invalid_request` naming `resource` | The value is not an absolute URL or has a fragment. Names such as `orders-api` cannot be requested; leave `resource` out |
 | `invalid_client` | Wrong secret, or the secret was not URL-encoded in Basic authentication. Use hex secrets |
-| `invalid_grant` on refresh | The refresh token was already used (reuse revokes the whole authorization), it expired, the user changed their password, or the user is deactivated or deleted |
+| `invalid_client` for a `client_id` that is a URL | `ClientMetadata__Enabled` is off, the host is not in `ClientMetadata__AllowedHosts` exactly as in the URL, the host resolves to a private address, or the document is invalid. The error page and the log name the reason |
+| `temporarily_unavailable` for a `client_id` that is a URL | With 503, SharpId cannot reach the client's host: check DNS and outbound HTTPS, which does not use a proxy. With 429, one address asked too often for clients SharpId has no usable copy of: see `RateLimiting__ClientMetadata__PermitLimit` |
+| An AI client's users get 429 from `/connect/token` | They share the client's addresses. Raise `RateLimiting__Token__PermitLimit` |
+| `invalid_grant` on refresh | The refresh token was already used (reuse revokes the whole authorization), it expired, the user changed their password, the user is deactivated or deleted, or a metadata client's grant has a scope no longer in `ClientMetadata__AllowedScopes` |
 | No refresh token | Ask for `offline_access`, and give the client the `refresh_token` grant |
 | No `role` in the `id_token` or `userinfo` | By design: roles are in the access token only |
 | No `aud` in the access token | None of the granted scopes has a resource. Add one to the API scope |

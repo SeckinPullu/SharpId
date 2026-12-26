@@ -1,13 +1,12 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using System.Text.Encodings.Web;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
-using Microsoft.Net.Http.Headers;
 using SharpId.Api.Localization;
+using SharpId.Application.Abstractions.ClientMetadata;
 using SharpId.Application.Options;
 
 namespace SharpId.Api.Hosting;
@@ -26,6 +25,7 @@ internal static class RateLimiting
     public static IServiceCollection AddSharpIdRateLimiting(this IServiceCollection services)
     {
         services.AddRateLimiter(_ => { });
+        services.AddSingleton<IClientMetadataFetchLimiter, ClientMetadataFetchLimiter>();
         services.AddOptions<RateLimiterOptions>()
             .Configure<IOptions<RateLimitingOptions>>((options, settings) =>
             {
@@ -63,23 +63,28 @@ internal static class RateLimiting
         return new IPAddress(bytes) + "/64";
     }
 
+    /// <summary>The sliding window of the caller's address, or no limit while limiting is off.</summary>
+    public static RateLimitPartition<string> Partition(HttpContext context, bool enabled, RateLimitPolicyOptions policy)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        // Forwarded headers have already replaced the address with the client's when a trusted proxy sent it.
+        var key = PartitionKey(context.Connection.RemoteIpAddress);
+
+        return enabled
+            ? RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = policy.PermitLimit,
+                Window = policy.Window,
+                SegmentsPerWindow = SegmentsPerWindow,
+                QueueLimit = 0,
+            })
+            : RateLimitPartition.GetNoLimiter(key);
+    }
+
     // Policies exist even while limiting is off, since the endpoints name them.
     private static void AddPolicy(RateLimiterOptions options, string name, bool enabled, RateLimitPolicyOptions policy) =>
-        options.AddPolicy(name, context =>
-        {
-            // Forwarded headers have already replaced the address with the client's when a trusted proxy sent it.
-            var key = PartitionKey(context.Connection.RemoteIpAddress);
-
-            return enabled
-                ? RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions
-                {
-                    PermitLimit = policy.PermitLimit,
-                    Window = policy.Window,
-                    SegmentsPerWindow = SegmentsPerWindow,
-                    QueueLimit = 0,
-                })
-                : RateLimitPartition.GetNoLimiter(key);
-        });
+        options.AddPolicy(name, context => Partition(context, enabled, policy));
 
     private static async ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
     {
@@ -97,36 +102,8 @@ internal static class RateLimiting
         // The forms get a page; the JSON helper and the token endpoint, whose callers read no HTML, get an empty body.
         if (policy == AccountPolicy && context.Request.HasFormContentType)
         {
-            var services = context.RequestServices;
-            var branding = services.GetRequiredService<BrandingOptions>();
-            var assets = services.GetRequiredService<BrandingAssets>();
-            var text = services.GetRequiredService<IStringLocalizer<UiText>>();
-            var culture = CultureInfo.CurrentUICulture.Name;
-            var title = HtmlEncoder.Default.Encode(text["TooManyAttempts.Title"]);
-            context.Response.ContentType = "text/html; charset=utf-8";
-            context.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptLanguage);
-            context.Response.Headers.ContentLanguage = culture;
-            await context.Response.WriteAsync(
-                $"""
-                <!DOCTYPE html>
-                <html lang="{HtmlEncoder.Default.Encode(culture)}">
-                <head>
-                    <meta charset="utf-8" />
-                    <meta name="viewport" content="width=device-width, initial-scale=1" />
-                    <title>{title} - {HtmlEncoder.Default.Encode(branding.Name)}</title>
-                    <link rel="stylesheet" href="/css/site.css" />
-                    {BrandingMarkup.Head(branding, assets)}
-                </head>
-                <body>
-                    <main>
-                        {BrandingMarkup.Logo(branding, assets)}
-                        <h1>{title}</h1>
-                        <p>{HtmlEncoder.Default.Encode(text["TooManyAttempts.Text"])}</p>
-                    </main>
-                </body>
-                </html>
-                """,
-                cancellationToken);
+            var text = context.RequestServices.GetRequiredService<IStringLocalizer<UiText>>();
+            await StandalonePage.WriteAsync(context, text["TooManyAttempts.Title"], text["TooManyAttempts.Text"], hint: null, cancellationToken);
         }
     }
 }

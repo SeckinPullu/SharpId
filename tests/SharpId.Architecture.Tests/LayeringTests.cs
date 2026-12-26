@@ -139,6 +139,22 @@ public sealed class LayeringTests
         Assert.Contains("SharpId.Infrastructure.Security.QrCodeRenderer", ArchitectureRule.FindDependents(InfrastructureAssembly, "QRCoder"));
 
     [Fact]
+    public void Only_the_client_metadata_namespace_makes_outbound_http_requests() =>
+        Assert.Empty(AllAssemblies.Where(assembly => assembly != ApiAssembly).SelectMany(SharpIdRules.HttpClientUsers));
+
+    // The probe asks this very process for its health, on a fixed loopback address.
+    [Fact]
+    public void Api_uses_an_http_client_for_the_health_probe_only() =>
+        Assert.All(
+            SharpIdRules.HttpClientUsers(ApiAssembly), type => Assert.StartsWith("SharpId.Api.Hosting.HealthProbe", type, StringComparison.Ordinal));
+
+    [Fact]
+    public void The_client_metadata_namespace_uses_an_http_client() =>
+        Assert.Contains(
+            "SharpId.Infrastructure.ClientMetadata.ClientMetadataFetcher",
+            ArchitectureRule.FindDependents(InfrastructureAssembly, "System.Net.Http"));
+
+    [Fact]
     public void Outer_layers_implement_only_application_abstractions() =>
         Assert.Empty(new[] { PersistenceAssembly, InfrastructureAssembly, ApiAssembly }
             .SelectMany(SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions));

@@ -119,7 +119,8 @@ internal sealed class OpenIddictClientRegistry(
         return clientIds;
     }
 
-    private static void Apply(OpenIddictApplicationDescriptor descriptor, ClientDto client)
+    /// <summary>Writes everything but the ID, type and secret onto the descriptor.</summary>
+    internal static void Apply(OpenIddictApplicationDescriptor descriptor, ClientDto client)
     {
         var authorizationCode = client.GrantTypes.Contains(GrantTypes.AuthorizationCode);
 
@@ -160,6 +161,7 @@ internal sealed class OpenIddictClientRegistry(
             Scopes = [.. Stripped(descriptor.Permissions, Permissions.Prefixes.Scope)],
             RedirectUris = [.. descriptor.RedirectUris.Select(uri => uri.OriginalString).Order(StringComparer.Ordinal)],
             PostLogoutRedirectUris = [.. descriptor.PostLogoutRedirectUris.Select(uri => uri.OriginalString).Order(StringComparer.Ordinal)],
+            MetadataClient = OpenIddictMetadataClientStore.IsMetadataClient(descriptor.Properties),
         };
     }
 

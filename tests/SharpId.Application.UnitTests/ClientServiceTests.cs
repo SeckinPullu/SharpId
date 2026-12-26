@@ -67,6 +67,33 @@ public sealed class ClientServiceTests
     }
 
     [Fact]
+    public async Task A_metadata_client_can_be_read_and_deleted_but_not_edited()
+    {
+        const string clientId = "https://client.example.com/oauth/client-metadata";
+        var client = new ClientDto { ClientId = clientId, MetadataClient = true };
+        _clients.FindAsync(clientId, Arg.Any<CancellationToken>()).Returns(client);
+        _clients.DeleteAsync(clientId, Arg.Any<CancellationToken>()).Returns(true);
+
+        var update = await Service().UpdateAsync(clientId, ClientRequestValidatorTests.WebClient with { ClientId = null }, Cancellation);
+        var secret = await Service().RotateSecretAsync(clientId, Cancellation);
+
+        Assert.Equal([ClientErrors.FromMetadata], update.Errors);
+        Assert.Equal([ClientErrors.FromMetadata], secret.Errors);
+        Assert.Equal(ErrorKind.Conflict, ClientErrors.FromMetadata.Kind);
+        Assert.Same(client, (await Service().GetAsync(clientId, Cancellation)).Value);
+        Assert.True((await Service().DeleteAsync(clientId, Cancellation)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task A_metadata_url_cannot_be_registered_as_a_client_id()
+    {
+        var result = await Service().CreateAsync(
+            ClientRequestValidatorTests.WebClient with { ClientId = "https://client.example.com/oauth/client-metadata" }, Cancellation);
+
+        Assert.Equal([ClientErrors.InvalidCode], result.Errors.Select(error => error.Code));
+    }
+
+    [Fact]
     public async Task Standard_scopes_are_not_looked_up()
     {
         await Service().CreateAsync(ClientRequestValidatorTests.WebClient, Cancellation);

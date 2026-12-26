@@ -17,7 +17,7 @@ public sealed class ClientsController(ClientService clients) : AdminControllerBa
     [HttpGet("{id}")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ClientDto>> Get(string id, CancellationToken cancellationToken) =>
-        Respond(await clients.GetAsync(id, cancellationToken));
+        Respond(await clients.GetAsync(ClientIdRoute.Decode(HttpContext, id), cancellationToken));
 
     /// <summary>Creates a client; a confidential one gets a secret that this response shows once.</summary>
     [HttpPost]
@@ -37,15 +37,17 @@ public sealed class ClientsController(ClientService clients) : AdminControllerBa
     [HttpPut("{id}")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ClientDto>> Update(string id, ClientRequest request, CancellationToken cancellationToken) =>
-        Respond(await clients.UpdateAsync(id, request, cancellationToken));
+        Respond(await clients.UpdateAsync(ClientIdRoute.Decode(HttpContext, id), request, cancellationToken));
 
     /// <summary>Replaces a confidential client's secret; the old one stops working at once.</summary>
     [HttpPost("{id}/secret")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ClientSecretDto>> RotateSecret(string id, CancellationToken cancellationToken) =>
-        Respond(await clients.RotateSecretAsync(id, cancellationToken));
+        Respond(await clients.RotateSecretAsync(ClientIdRoute.Decode(HttpContext, id), cancellationToken));
 
     /// <summary>Deletes the client with its consents and tokens.</summary>
     [HttpDelete("{id}")]
@@ -54,6 +56,6 @@ public sealed class ClientsController(ClientService clients) : AdminControllerBa
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken)
     {
-        return NoContentOrFailure(await clients.DeleteAsync(id, cancellationToken));
+        return NoContentOrFailure(await clients.DeleteAsync(ClientIdRoute.Decode(HttpContext, id), cancellationToken));
     }
 }

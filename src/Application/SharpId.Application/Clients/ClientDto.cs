@@ -19,6 +19,9 @@ public sealed record ClientDto
     public IReadOnlyList<string> RedirectUris { get; init; } = [];
 
     public IReadOnlyList<string> PostLogoutRedirectUris { get; init; } = [];
+
+    /// <summary>True for a client that comes from its metadata document, whose scopes the configuration decides.</summary>
+    public bool MetadataClient { get; init; }
 }
 
 /// <summary>A new client with its secret, which is shown this once.</summary>

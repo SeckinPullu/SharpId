@@ -12,6 +12,9 @@ public sealed record AuthorizationRequest
     /// <summary>The one resource the tokens are for, or null when the client named none.</summary>
     public string? Resource { get; init; }
 
+    /// <summary>The validated redirect URI, or null when the client named none because it has only one.</summary>
+    public string? RedirectUri { get; init; }
+
     /// <summary>The signed-in user, or null without a session.</summary>
     public UserSession? Session { get; init; }
 

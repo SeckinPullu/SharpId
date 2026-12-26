@@ -127,7 +127,7 @@ public abstract class OpenIdConnectTests(DatabaseFixture database)
             ["authorization_code", "client_credentials", "refresh_token"],
             discovery.GetProperty("grant_types_supported").EnumerateArray().Select(value => value.GetString()).Order());
         Assert.Equal(
-            ["client_secret_basic", "client_secret_post"],
+            ["client_secret_basic", "client_secret_post", "none"],
             discovery.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(value => value.GetString()).Order());
         Assert.False(discovery.TryGetProperty("introspection_endpoint", out _));
         Assert.False(discovery.TryGetProperty("revocation_endpoint", out _));

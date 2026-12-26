@@ -59,7 +59,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Repositories derive from `IRepository<TEntity>`, return materialized results and never save. `IUnitOfWork.SaveChangesAsync` saves.
 - Every write goes through tracked entities and `IUnitOfWork`, without `ExecuteUpdate`, `ExecuteDelete` or raw SQL outside migrations. Concurrent writers are settled by unique constraints or concurrency tokens, which `IUnitOfWork` reports as `UniqueConstraintViolationException` and `ConcurrencyConflictException`. OpenIddict's stores manage their own writes ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
 - Repository contracts and `IUnitOfWork` live in `SharpId.Application.Abstractions.Persistence`.
-- Clients, scopes and consents live in OpenIddict's stores, which Application reaches through `IClientDirectory`, `IClientRegistry`, `IScopeDirectory`, `IScopeRegistry` and `IConsentStore` in `SharpId.Application.Abstractions.Authorization` ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)).
+- Clients, scopes and consents live in OpenIddict's stores, which Application reaches through `IClientDirectory`, `IClientRegistry`, `IScopeDirectory`, `IScopeRegistry` and `IConsentStore` in `SharpId.Application.Abstractions.Authorization` ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)). [Metadata clients](#client-id-metadata-documents) are read and written through `IMetadataClientStore` in `SharpId.Application.Abstractions.ClientMetadata`.
 - Controllers exchange DTOs with Application services and never touch Domain entities.
 - `SharpId.Application` references only Domain, Mapster, FluentValidation and the DI and logging abstractions.
 
@@ -77,7 +77,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - OpenIddict, with its EF Core stores ([ADR-0001](adr/0001-openiddict-ef-core-stores.md)). `SharpId.Application` stays free of OpenIddict and manages clients through its own abstraction.
 - Authorization Code with mandatory PKCE (`S256` only), refresh token rotation, Client Credentials, discovery, `userinfo` and `id_token`. Implicit and Password grants stay disabled, and v1 has no introspection or revocation endpoint.
 - Endpoints: `/connect/authorize`, `/connect/token`, `/connect/userinfo`, `/connect/endsession`, `/.well-known/openid-configuration` and `/.well-known/jwks`.
-- Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
+- Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone, which discovery lists as `none`.
 - Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud`: the [requested resource](#resource-indicators), or without one the resources of the granted scopes, left out when those scopes have none. `aud` arrives with Slice 7 and `role` with Slice 7b.
 - `role` lists the user's roles in the access token only, never in the `id_token` or `userinfo`, and code and refresh exchanges read it again. It is always a JSON array, even with one role, and is left out for a user without roles. Client Credentials tokens carry no `role`.
 - `amr` (RFC 8176) lists in the `id_token` how the user signed in: `["pwd"]` for a password alone, `["pwd","otp","mfa"]` with an authenticator code and `["pwd","mfa"]` with a recovery code. It is always a JSON array, never in access tokens or `userinfo`, and like `auth_time` it describes the session that granted the authorization.
@@ -89,6 +89,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Client Credentials is for confidential clients. The access token's `sub` is the `client_id`; no `id_token` or refresh token is issued, and `openid`, `email`, `profile`, `phone`, `offline_access` and [user-only scopes](#scopes) are rejected with `invalid_scope`, also when the client has the authorization code grant too.
 - Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization with the requested resource in its `Properties`, and asked again only for new scopes, another resource or `prompt=consent`. A consent without a resource, which includes those from before Slice 15, covers only requests without one.
 - `prompt=login` and `max_age` make the user sign in again, with both steps for a user who has MFA ([Multi-factor authentication](#multi-factor-authentication)), and the `id_token` always carries `auth_time`. Whoever holds the browser can edit the authorization URL, so clients that need a fresh sign-in check `auth_time`, as OpenID Connect requires.
+- An authorization request that cannot be answered at the redirect URI, because the client, the redirect URI or another parameter is refused, ends on the [error page](#login-ui) with status 400 and is never redirected. Errors that belong at the redirect URI, such as `login_required` or a refused consent, go there. The token and end session endpoints keep OpenIddict's responses.
 - Authorization rejects a client with an unsupported consent type before asking the user to sign in. Authorization and `userinfo` check that the user still exists and is active.
 - Ending a session needs a confirmation unless a valid `id_token_hint` names the signed-in user. An invalid end session request, such as one with an unregistered `post_logout_redirect_uri`, lands on the login page without signing out.
 
@@ -100,10 +101,49 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
   - more than one `resource`, or one that no stored scope lists: `invalid_target`;
   - a requested stored scope that does not list it: `invalid_scope`;
   - no requested scope that lists it, for example `openid` alone: `invalid_target`, since a client must not get an `aud` for an API it has no scope for.
-- The description sent to the client is the same for an unknown resource and for one none of the scopes lists; the log has the reason. OpenIddict itself answers `invalid_request` to a value that is not an absolute URI or has a fragment. Like every request validation error, these errors of the authorize endpoint are shown in the browser and not sent to the redirect URI.
+- The description sent to the client is the same for an unknown resource and for one none of the scopes lists; the log has the reason. OpenIddict itself answers `invalid_request` to a value that is not an absolute URI or has a fragment. Like every request validation error, these errors of the authorize endpoint are shown on the [error page](#login-ui) and not sent to the redirect URI.
 - The code and the refresh token carry the resource in a private claim that reaches no access token, `id_token` or `userinfo`. An exchange may repeat the resource or leave it out; another one, or any when the authorization request named none, gives `invalid_target`. So does an exchange whose scopes, after a refresh narrowed them, no longer include one that lists the resource.
 - The check runs before the code or refresh token is redeemed, so a refused exchange uses up nothing and does not count as reuse.
 - Without `resource`, `aud` lists the current resources of every granted scope, as before.
+
+### Client ID metadata documents
+
+An AI client signs users in without being registered: its `client_id` is an https URL, and SharpId reads the client's name and redirect URIs from the JSON document there (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). OpenIddict has no support for it, so SharpId implements it ([ADR-0012](adr/0012-client-id-metadata-documents.md)). Dynamic Client Registration and `private_key_jwt` stay out.
+
+- `ClientMetadata__Enabled` defaults to off. While on, `ClientMetadata__AllowedHosts__N` needs at least one host, and discovery has `client_id_metadata_document_supported: true`; while off, discovery leaves it out. A host is compared exactly; without a port it allows 443 only, and `host:port` allows that port.
+- A `client_id` that starts with `https://` is a metadata URL, and every other one works as before. The switch and the hosts are checked on every request at both endpoints, so turning the feature off or removing a host stops stored clients too.
+- The URL has a path other than `/`, no query, fragment, user info or dot segments, and at most 100 characters. It must already be canonical: an uppercase host or a written `:443` is refused, never normalized, and URLs are compared as plain strings.
+
+#### The document
+
+- Accepted only with status 200 and a JSON object whose `client_id` equals the URL exactly. `client_name` is required, at most 200 characters, contains a letter or digit, and has no control or invisible characters; the zero width joiners some scripts need are the exception. At least one `redirect_uris` entry is required, and each is `https`, or `http` on a loopback host, without a fragment. OpenIddict cannot store a redirect URI whose query has an `iss` or a nameless parameter, so such a document is refused too.
+- `token_endpoint_auth_method` is `none` or left out, and there is no `client_secret` or `client_secret_expires_at`. When present, `grant_types` includes `authorization_code` and `response_types` includes `code`. Other grant types are ignored, since the client only ever gets the authorization code and refresh token grants. The content type is not checked.
+- `application_type: native` makes the port of a loopback redirect URI free, as RFC 8252 asks; the host and the path still have to match. For every other client the port must match too.
+- Nothing the document points to is fetched, `logo_uri`, `client_uri` and `jwks_uri` included, and the logo is not shown.
+
+#### Fetching
+
+- The URL comes from anonymous requests, so the fetch is guarded against reaching internal services. The host name is resolved in the connection callback, every address it has must be public, and the connection goes to exactly a checked address. Refused are all special-use ranges of the IANA registries for IPv4 and IPv6, such as loopback, private, link-local, CGNAT and multicast; an IPv4-mapped or NAT64 address is judged by the IPv4 address inside it, and 6to4 is refused as a whole. No setting turns this off.
+- The system proxy is ignored, since it would hide the address, so SharpId needs direct outbound HTTPS to the allowed hosts.
+- No redirects, cookies, credentials or compression. The whole fetch, from DNS to the last byte, has 5 seconds, and more than 5 KB of body is refused whatever `Content-Length` says.
+- Only `SharpId.Infrastructure.ClientMetadata` makes outbound HTTP requests, which an architecture rule enforces. The health probe, which asks its own process, is the one other user of an HTTP client.
+
+#### Storage and freshness
+
+- A metadata client is an OpenIddict application without a migration: public, `Explicit` consent, PKCE required. Its `Properties` hold `client_metadata` with the time of the last validation, the end of its freshness and whether a later check found the document invalid, which also marks it as a metadata client. These are read from the database on every request, never from the cache.
+- A document stays fresh for as long as its HTTP cache headers say, but at least 5 minutes and at most 24 hours. Then the next request at either endpoint fetches it again. Failures and invalid documents are not remembered.
+- A timeout, a DNS, connection or TLS failure, 429 and 5xx are temporary: the stored copy serves until 24 hours after its last successful validation, and while it does, the URL is tried at most once a minute per replica. After that, or without a stored copy, the token endpoint answers 503 with `temporarily_unavailable` and the authorize endpoint shows the error page with 503.
+- An invalid or too large document, a redirect, any other status or a refused address stops the client at once with `invalid_client`, also a stored one. The stored copy is marked invalid for every replica, so it does not serve during a later temporary failure either, unless another replica validated it after the failed check began. The row and its grants stay and work again with the next valid document.
+- The token endpoint never fetches for a client that is not stored and answers `invalid_client`. It never creates one either, so a client an admin deletes during its fetch stays deleted.
+- New values replace the old ones. When the redirect URIs changed, the user is asked for consent again at the next authorization, while existing refresh tokens keep working and nothing is revoked: the consent carries a SHA-256 of the sorted redirect URIs in its `Properties`, which is compared at lookup, for metadata clients only.
+- Requests for the same URL share one fetch per replica. When two replicas create the client at once, one creates it and the other uses the row, and a refresh that loses a race reads it again.
+- SQL Server compares client IDs without case, so a URL that differs from a stored one only by case is refused with `invalid_client` there.
+
+#### Scopes
+
+- A metadata client may request only `ClientMetadata__AllowedScopes__N` and `offline_access`, everything else gives `invalid_scope`. `openid` has to be listed too. The list is read from the configuration on every request and not stored with the client. `sharpid.*` names stop startup in this list. [Resource indicators](#resource-indicators) apply unchanged.
+- A code or refresh token whose grant contains a scope that is no longer listed gives `invalid_grant`, so the client signs the user in again. The whole grant counts, also when a refresh names only listed scopes, since the `id_token` and `aud` follow the grant. The check runs before anything is redeemed and revokes nothing, so the refresh token works again when the scope returns to the list.
+
 
 ## Users
 
@@ -118,12 +158,14 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 ## Login UI
 
 - MVC controllers and Razor views in `SharpId.Api`, with the product name, logo and colors set by configuration. `Branding__Name` names the product on every page and defaults to `SharpId`.
-- `.resx` localization in English and Turkish through one shared `UiText` resource, covering the views, the form errors, `register.js` (through `data-*` attributes) and the rate limit page. The culture comes from `Accept-Language` alone, with parent cultures as fallback (`tr-TR` reads `tr`); there is no switcher, cookie or `ui_locales`. `Localization__DefaultCulture` (`en` or `tr`, default `en`) serves browsers that match neither, and any other value stops startup.
+- `.resx` localization in English and Turkish through one shared `UiText` resource, covering the views, the form errors, `register.js` (through `data-*` attributes), the rate limit page and the authorization error page. The culture comes from `Accept-Language` alone, with parent cultures as fallback (`tr-TR` reads `tr`); there is no switcher, cookie or `ui_locales`. `Localization__DefaultCulture` (`en` or `tr`, default `en`) serves browsers that match neither, and any other value stops startup.
 - Pages carry `lang`, `Content-Language` and `Vary: Accept-Language`.
 - Errors keep their `code` and English `message`; an optional key and arguments name the UI text where several messages share a code, such as the password rules. The Admin API, its model binding messages included, and OpenID Connect `error` and `error_description` stay English, and Admin API requests run in `Localization__DefaultCulture`.
 - `Branding__LogoPath` and `Branding__FaviconPath` name `.svg`, `.png`, `.webp` or `.ico` files of at most 512 KB, read at startup; a missing, unreadable or larger file stops startup with an error naming the setting. They are served at `/branding/logo` and `/branding/favicon`, 404 when unset, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff`, and an ETag of the content hash. Pages link them as `?v=<hash>`, which is cached for a year; any other URL is revalidated with `no-cache`. The logo sits above the heading with `Branding__Name` as its `alt`. There is no default logo or favicon.
 - `Branding__AccentColor` and `Branding__AccentColorDark` (`#rrggbb`, the dark one defaulting to the light one) replace the accent of the light and dark color schemes. An accent with a contrast below 4.5:1 against its page background (`#ffffff` light, `#14171c` dark) logs a warning at startup.
 - The consent page shows a stored scope's `displayName`, or its name when empty, with its `description` below; the OpenID Connect scopes take their text from `UiText`.
+- For a [metadata client](#client-id-metadata-documents) it also shows the host of the `client_id` and the host of the requested redirect URI, in ASCII form, and says that the name is the client's own claim and the hosts are what to trust. When every redirect URI of the client is on a loopback host, it warns that any program on the computer could be receiving the sign-in.
+- Authorization errors that cannot be redirected show one branded page for every client, with a localized text and the OAuth `error` and `error_description`, HTML-encoded. It is sent with `Cache-Control: no-store` and keeps the status: 400, and for metadata clients also 429 and 503.
 - Antiforgery on every form and on the UI's JSON helpers.
 - Signed-in users reach `/account/security`, linked from the home page, to turn MFA on and off and to manage recovery codes ([Multi-factor authentication](#multi-factor-authentication)). It offers no password change or profile editing.
 - Login errors keep account existence hidden. Registration tells whether an email is taken ([ADR-0005](adr/0005-registration-reveals-taken-emails.md)).
@@ -214,7 +256,7 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 
 - `ICacheService` in `SharpId.Application.Abstractions.Caching`, implemented in `SharpId.Infrastructure.Caching` over `IDistributedCache` rather than `HybridCache` ([ADR-0006](adr/0006-cache-only-sharpids-client-reads.md)). Only that namespace reaches the distributed cache.
 - `Cache__Provider=Memory|Redis`, default `Memory`. `Cache__ConnectionString` is required for Redis, `Cache__InstanceName` prefixes Redis keys and defaults to `sharpid:`, and `Cache__EntryLifetime` defaults to 5 minutes, from 10 seconds to 1 hour. Startup fails on invalid values, and a malformed connection string stops startup with an error that does not repeat its contents.
-- The cache holds the clients the authorize endpoint reads through `IClientDirectory` and the scopes the consent page reads through `IScopeDirectory`. Decorators in Infrastructure cache those reads and remove the entry after every write through `IClientRegistry` or `IScopeRegistry`, bootstrap included. Admin API reads through the registries, unknown clients and scopes, and OpenIddict's stores keep reading the database on every request.
+- The cache holds the clients the authorize endpoint reads through `IClientDirectory` and the scopes the consent page reads through `IScopeDirectory`. Decorators in Infrastructure cache those reads and remove the entry after every write through `IClientRegistry` or `IScopeRegistry`, bootstrap included. Admin API reads through the registries, unknown clients and scopes, and OpenIddict's stores keep reading the database on every request. So do the freshness and the redirect URIs of [metadata clients](#client-id-metadata-documents), whose cached entry is removed when a fetch changes them.
 - Keys are `{InstanceName}v1:client:{clientId}` and `{InstanceName}v1:scope:{name}` with System.Text.Json values. The version changes with a cached shape, so replicas of different versions never read each other's entries. An unreadable entry counts as a miss.
 - Entries expire after `Cache__EntryLifetime`. With `Memory` and several replicas, another replica can serve a changed client's display name and consent type, or a changed scope's display name and description, for up to that long, while OpenIddict still checks the client, its redirect URIs and permissions against the database. With either provider, a read that began before a write can store the old client after the write removed it, which then lives out its lifetime.
 - A failing cache never fails a request: reads fall back to the database and failures are logged as warnings. `/health/ready` ignores the cache. Redis connects with `abortConnect=false`, `asyncTimeout=500` and a fail-fast backlog, so the server starts and answers while Redis is down; the same keys in the connection string win. Only the first connection attempt waits, for the connect timeout of 5 seconds by default; afterwards commands fail at once while Redis stays away.
@@ -263,11 +305,12 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 ### Clients
 
 - A client has `clientId`, `displayName`, `type` (`Public` or `Confidential`), `consentType`, `grantTypes` (`authorization_code`, `refresh_token`, `client_credentials`), `scopes`, `redirectUris` and `postLogoutRedirectUris`. The server maps them to OpenIddict permissions and requires PKCE with `authorization_code`.
-- `clientId` matches `^[a-z0-9][a-z0-9._-]{0,99}$`. `clientId` and `type` never change after creation.
+- `clientId` matches `^[a-z0-9][a-z0-9._-]{0,99}$`, which no metadata URL does. `clientId` and `type` never change after creation.
 - The server generates a 32-byte secret for a confidential client and returns it once: at creation, and from `POST /api/v1/clients/{id}/secret`, which rotates it.
 - `client_credentials` needs a confidential client, and a public client has no secret. `authorization_code` needs a redirect URI, and `refresh_token` needs `authorization_code`. A client with `client_credentials` alone cannot have `openid`, `email`, `profile`, `phone`, `offline_access` or a user-only scope; for a declared client a scope declared in the same configuration counts, unless it is already stored, since the stored one stays as it is. Every scope must exist.
 - Redirect and post-logout URIs are absolute, have no fragment, and use `https`, `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`) or a private-use scheme containing a dot (RFC 8252). Other `http` URIs need `Server__RequireHttps` off.
 - Endpoints: list, get, create, `PUT` as a full replacement, and delete. Deleting a client deletes its authorizations and tokens.
+- [Metadata clients](#client-id-metadata-documents) are listed with `metadataClient: true` and without scopes. Get and delete take the URL percent-encoded as one segment (`https:%2F%2Fclient.example.com%2Foauth%2Fclient`), while `PUT` and the secret endpoint answer 409 with `client.metadata_client`. The Admin API and the bootstrap cannot create one, and a deleted one is stored again at its next sign-in, so removing its host is what blocks it.
 
 ### Scopes
 
@@ -275,7 +318,7 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 - A resource is a name of the same shape, or an absolute `https` URL of at most 500 characters without a fragment or whitespace, such as `https://mcp.example.com/mcp`. `http` is allowed on a loopback host only, and only with `Server__RequireHttps` off. A URL is stored exactly as given, without normalizing it.
 - `userOnly` (default `false`) marks a scope only a user can grant: Client Credentials requests for it fail with `invalid_scope`, and a client with `client_credentials` alone cannot have it. It lives in the `Properties` of OpenIddict's scope and is never read from the cache. Setting it on a scope such a client already has does not change the client, whose requests for the scope then fail.
 - The list includes the built-in `openid`, `email`, `profile`, `phone`, `offline_access` and `sharpid.admin`, marked `builtIn`, which cannot change. All of them are `userOnly` except `sharpid.admin`, which only Client Credentials grant.
-- Deleting a scope a client uses returns 409 with those clients' IDs.
+- Deleting a scope a client uses returns 409 with those clients' IDs. Metadata clients do not count, since their scopes come from the configuration.
 
 ### Users and roles
 
@@ -349,11 +392,12 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 - The built-in ASP.NET Core rate limiter with sliding windows of 6 segments, partitioned by client IP: `RemoteIpAddress` after the forwarded headers, with IPv6 addresses grouped by their /64 prefix. Without `Proxy__KnownNetworks` every client behind a proxy shares the proxy's address and its limit.
 - Counters are per replica, which is accepted because lockout is the primary defense.
 - `Account`, 20 requests a minute by default: the POSTs of login, the MFA challenge, the security page (enable, disable and new recovery codes), register, forgot password, resend confirmation, reset password and confirm email, and `/account/validate-email`, sharing one count per IP.
-- `Token`, 120 requests a minute by default: `/connect/token`, counted before OpenIddict rejects a request.
-- GET pages, authorize, `userinfo`, end session and the Admin API are not limited.
-- `RateLimiting__Enabled` defaults to on. `RateLimiting__Account__PermitLimit`, `__Account__Window`, `__Token__PermitLimit` and `__Token__Window` set the policies, from 1 to 10,000 requests and from 1 second to 1 hour. Startup fails outside these ranges.
-- A rejected request gets 429 with `Retry-After` set to the policy's window, since the sliding window limiter gives no earlier time. The forms get a plain page saying "Too many attempts. Try again in a minute.", localized and branded like the other pages; `/account/validate-email` and `/connect/token` get an empty body.
-- Rejections are logged at `Information` with the policy and the path, never the IP.
+- `Token`, 120 requests a minute by default: `/connect/token`, counted before OpenIddict rejects a request. Hosted AI clients call it for all their users from a few shared addresses, so raise it for them: a user with 15-minute access tokens refreshes about once in 15 minutes, so 120 a minute carry roughly 1,800 concurrently active users per address.
+- `ClientMetadata`, 10 a minute by default: fetches the authorize endpoint starts for [metadata clients](#client-id-metadata-documents) without a usable stored copy: unknown ones, those marked invalid and those last validated more than 24 hours ago. Requests for clients with a usable copy, refused URLs and hosts, and requests that join a running fetch never count.
+- GET pages, authorize apart from those fetches, `userinfo`, end session and the Admin API are not limited.
+- `RateLimiting__Enabled` defaults to on. `RateLimiting__Account__PermitLimit`, `__Account__Window`, `__Token__PermitLimit`, `__Token__Window`, `__ClientMetadata__PermitLimit` and `__ClientMetadata__Window` set the policies, from 1 to 10,000 requests and from 1 second to 1 hour. Startup fails outside these ranges.
+- A rejected request gets 429 with `Retry-After` set to the policy's window, since the sliding window limiter gives no earlier time. The forms get a plain page saying "Too many attempts. Try again in a minute.", localized and branded like the other pages; `/account/validate-email` and `/connect/token` get an empty body, and the authorize endpoint shows its error page with `temporarily_unavailable`.
+- Rejections are logged at `Information` with the policy and the path, or the client ID for a fetch, never the IP.
 
 ## Logging
 
@@ -365,7 +409,7 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 - An EF migration creates the `Logs` table, and the sink's auto-create stays off to avoid races between replicas.
 - `Logging__RetentionDays` defaults to 30. A daily background job deletes older rows in batches of 1,000 through a repository, also while database logging is off.
 - A failing log write never affects requests; the error goes to the console.
-- Logs contain user IDs only: no personal data, passwords or tokens.
+- Logs contain user IDs only: no personal data, passwords or tokens. A `client_id` that is a URL is logged only after it passed the URL rules.
 
 ## Hosting
 
@@ -413,5 +457,6 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 | 12 | Secret rotation | Re-encryption, blind index and key rewrap |
 | 13 | Distribution | Multi-arch image with self-probe health check, secret files, GHCR release, Compose, Swarm and Kubernetes samples, configuration and deployment docs |
 | 15 | Resource indicators | `resource` (RFC 8707), URL resources, `userOnly` scopes, consent per resource, certificate rollover docs |
+| 16 | Client ID metadata documents | Metadata clients fetched from allowed hosts, their consent page, fetch limit and Admin API marker, authorization error page |
 
 Production use needs slices 9 to 12 complete.

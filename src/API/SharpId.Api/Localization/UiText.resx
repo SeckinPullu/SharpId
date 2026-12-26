@@ -159,6 +159,18 @@
   <data name="Consent.Deny" xml:space="preserve">
     <value>Deny</value>
   </data>
+  <data name="Consent.UnverifiedName" xml:space="preserve">
+    <value>“{0}” is the name this app gives itself, and nobody has checked it. Trust these addresses instead:</value>
+  </data>
+  <data name="Consent.ClientHost" xml:space="preserve">
+    <value>The app is published by</value>
+  </data>
+  <data name="Consent.RedirectHost" xml:space="preserve">
+    <value>After you allow it, you are sent to</value>
+  </data>
+  <data name="Consent.LoopbackWarning" xml:space="preserve">
+    <value>Any program on this computer could be receiving this sign-in. Continue only if you started it yourself.</value>
+  </data>
   <data name="Scope.openid" xml:space="preserve">
     <value>Know who you are when you sign in</value>
   </data>
@@ -263,6 +275,15 @@
   </data>
   <data name="TooManyAttempts.Text" xml:space="preserve">
     <value>Too many attempts. Try again in a minute.</value>
+  </data>
+  <data name="AuthorizationError.Title" xml:space="preserve">
+    <value>This sign-in request cannot continue</value>
+  </data>
+  <data name="AuthorizationError.Text" xml:space="preserve">
+    <value>Go back to the app and try again. If this keeps happening, send the details below to its support.</value>
+  </data>
+  <data name="AuthorizationError.TryLater" xml:space="preserve">
+    <value>Go back to the app and try again in a few minutes.</value>
   </data>
   <data name="Error.user.not_found" xml:space="preserve">
     <value>The user does not exist.</value>

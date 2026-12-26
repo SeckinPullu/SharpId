@@ -117,6 +117,40 @@ docker compose -f docker-compose.dev.yml logs -f sharpid
    python dev/oidc.py admin PUT /api/v1/clients/sharpid-service '{"type": "Confidential", "grantTypes": ["client_credentials"], "scopes": ["meetings.read"]}'
    ```
 
+### Client metadata documents
+
+Needs a public https host you control that serves a static file, since SharpId never connects to private addresses. The examples use `client.example.com`.
+
+1. Publish this as `https://client.example.com/oauth/client-metadata`:
+
+   ```json
+   {
+     "client_id": "https://client.example.com/oauth/client-metadata",
+     "client_name": "Example Assistant",
+     "application_type": "native",
+     "redirect_uris": ["http://localhost/callback"],
+     "token_endpoint_auth_method": "none"
+   }
+   ```
+
+2. Add these lines to the `environment` of `sharpid` in `docker-compose.dev.yml` and run `docker compose -f docker-compose.dev.yml up -d sharpid`:
+
+   ```yaml
+   ClientMetadata__Enabled: "true"
+   ClientMetadata__AllowedHosts__0: client.example.com
+   ClientMetadata__AllowedScopes__0: openid
+   ```
+
+   `curl -s http://localhost:8080/.well-known/openid-configuration | grep -o "client_id_metadata_document_supported[^,}]*"` prints `client_id_metadata_document_supported":true`.
+3. Open this address in the browser. After signing in, the consent page shows `Example Assistant` with a note that the name is unchecked, the hosts `client.example.com` and `localhost`, and the warning about programs on this computer. Any port in `redirect_uri` works:
+
+   ```text
+   http://localhost:8080/connect/authorize?response_type=code&scope=openid&client_id=https%3A%2F%2Fclient.example.com%2Foauth%2Fclient-metadata&redirect_uri=http%3A%2F%2Flocalhost%3A3118%2Fcallback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+   ```
+
+4. The same address with `scope=openid%20email` shows the error page with `invalid_scope`, and with another host in `client_id` it shows `invalid_client`. A browser set to Turkish shows the page in Turkish.
+5. `admin GET /api/v1/clients` lists the client with `metadataClient` `true`, and `admin DELETE /api/v1/clients/https:%2F%2Fclient.example.com%2Foauth%2Fclient-metadata` removes it until the next sign-in.
+
 ### Users and roles
 
 1. Create a role and give it to the user you registered with `login`; the user's ID comes from the email filter:

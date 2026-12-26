@@ -59,7 +59,7 @@ public sealed class ClientService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var existing = await FindChangeableAsync(clientId, cancellationToken);
+        var existing = await FindEditableAsync(clientId, cancellationToken);
 
         if (!existing.IsSuccess)
         {
@@ -93,7 +93,7 @@ public sealed class ClientService(
     /// <summary>Replaces a confidential client's secret, which takes effect at once.</summary>
     public async Task<Result<ClientSecretDto>> RotateSecretAsync(string clientId, CancellationToken cancellationToken = default)
     {
-        var existing = await FindChangeableAsync(clientId, cancellationToken);
+        var existing = await FindEditableAsync(clientId, cancellationToken);
 
         if (!existing.IsSuccess)
         {
@@ -247,6 +247,14 @@ public sealed class ClientService(
         }
 
         return await GetAsync(clientId, cancellationToken);
+    }
+
+    /// <summary>A changeable client whose settings SharpId owns, which those of a metadata client are not.</summary>
+    private async Task<Result<ClientDto>> FindEditableAsync(string clientId, CancellationToken cancellationToken)
+    {
+        var existing = await FindChangeableAsync(clientId, cancellationToken);
+
+        return existing.IsSuccess && existing.Value.MetadataClient ? Result.Failure<ClientDto>(ClientErrors.FromMetadata) : existing;
     }
 
     private static string NewSecret() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(SecretBytes));

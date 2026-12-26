@@ -137,6 +137,14 @@ public sealed class SharpIdRulesTests
         Assert.DoesNotContain("SharpId.Infrastructure.Security.FixtureQrRenderer", SharpIdRules.QrCoderUsers(Fixtures));
 
     [Fact]
+    public void Http_client_rule_detects_a_service_outside_the_client_metadata_namespace() =>
+        Assert.Contains("SharpId.Infrastructure.Jobs.HttpConsumer", SharpIdRules.HttpClientUsers(Fixtures));
+
+    [Fact]
+    public void Http_client_rule_accepts_the_client_metadata_namespace() =>
+        Assert.DoesNotContain("SharpId.Infrastructure.ClientMetadata.FixtureFetcher", SharpIdRules.HttpClientUsers(Fixtures));
+
+    [Fact]
     public void Abstraction_rule_detects_an_implementation_of_an_application_interface_outside_the_abstractions() =>
         Assert.Contains(
             "SharpId.Infrastructure.Jobs.MisplacedSender", SharpIdRules.ImplementationsOfApplicationTypesOutsideAbstractions(Fixtures));

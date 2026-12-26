@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace SharpId.Application.Options;
 
-/// <summary>Per-IP limits on the account forms and the token endpoint.</summary>
+/// <summary>Per-IP limits on the account forms, the token endpoint and the fetches for unknown metadata clients.</summary>
 public sealed class RateLimitingOptions : IValidatableObject
 {
     public const string SectionName = "RateLimiting";
@@ -13,10 +13,12 @@ public sealed class RateLimitingOptions : IValidatableObject
 
     public RateLimitPolicyOptions Token { get; set; } = new() { PermitLimit = 120 };
 
+    public RateLimitPolicyOptions ClientMetadata { get; set; } = new() { PermitLimit = 10 };
+
     // DataAnnotations stop at the first level, so the policies are checked here.
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        foreach (var (name, policy) in new[] { (nameof(Account), Account), (nameof(Token), Token) })
+        foreach (var (name, policy) in new[] { (nameof(Account), Account), (nameof(Token), Token), (nameof(ClientMetadata), ClientMetadata) })
         {
             var results = new List<ValidationResult>();
             Validator.TryValidateObject(policy, new ValidationContext(policy), results, validateAllProperties: true);
