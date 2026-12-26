@@ -34,13 +34,13 @@ External logins (Google, Microsoft, ...), SMS verification, an admin UI, token i
 
 ```mermaid
 flowchart LR
-    U[User's browser] -- 1. sign in --> S[SharpId]
-    W[Web app / SPA backend] -- 2. code + PKCE --> S
-    S -- 3. id_token, access_token, refresh_token --> W
-    W -- 4. Bearer access_token --> A[Your API]
-    A -. 5. JWKS, cached .-> S
-    M[Worker / service] -- client_credentials --> S
-    O[Operator] -- Admin API --> S
+    U["User's browser"] -->|"1: sign in"| S[SharpId]
+    W[Web app / SPA backend] -->|"2: code + PKCE"| S
+    S -->|"3: id_token, access_token, refresh_token"| W
+    W -->|"4: Bearer access_token"| A[Your API]
+    A -.->|"5: JWKS, cached"| S
+    M[Worker / service] -->|client_credentials| S
+    O[Operator] -->|Admin API| S
     S --- D[(PostgreSQL / SQL Server)]
     S --- R[(Redis, optional)]
 ```
@@ -1153,9 +1153,9 @@ SharpId v1 sends **no CORS headers**, so JavaScript on another origin cannot cal
 
 ```mermaid
 flowchart LR
-    SPA[React SPA] -- same-origin fetch, cookie --> BFF[BFF: Express]
-    BFF -- code flow, tokens --> S[SharpId]
-    BFF -- Bearer access_token --> API[Orders API]
+    SPA[React SPA] -->|"same-origin fetch, cookie"| BFF["BFF: Express"]
+    BFF -->|"code flow, tokens"| S[SharpId]
+    BFF -->|"Bearer access_token"| API[Orders API]
 ```
 
 The [Express example](#nodejs--typescript-web-app-express) already is a BFF: serve the SPA's build from it and add JSON routes. On the React side:
