@@ -87,7 +87,7 @@ Without an entry, signing keys are generated, stored in the database and rotated
 | `Keys__SigningCertificates__N__PfxPath` | none | path to a PKCS#12 file | Instead of the PEM pair |
 | `Keys__SigningCertificates__N__PfxPassword` | none | | The password of the PKCS#12 file |
 
-Entry 0 signs and the others are published in JWKS for verification. Certificates are read at startup; a missing, unreadable, non-RSA, shorter than 2048 bits or expired one stops startup.
+Entry 0 signs and the others are published in JWKS for verification. Publish a new certificate as a further entry for 2 days before making it entry 0; the steps are in the [README](../README.md#signing-keys-and-certificates). Certificates are read at startup; a missing, unreadable, non-RSA, shorter than 2048 bits or expired one stops startup.
 
 ## Tokens
 
@@ -110,13 +110,14 @@ What exists from the first start. Declared clients and scopes are created when m
 | `Bootstrap__Clients__N__ClientSecret` | none | at least 32 characters | Required for `Confidential`, not allowed for `Public` |
 | `Bootstrap__Clients__N__ConsentType` | `Explicit` | `Explicit`, `Implicit` | `Implicit` skips the consent page, for first-party clients |
 | `Bootstrap__Clients__N__GrantTypes__N` | none | `authorization_code`, `refresh_token`, `client_credentials` | |
-| `Bootstrap__Clients__N__Scopes__N` | none | existing scope names | |
+| `Bootstrap__Clients__N__Scopes__N` | none | existing or declared scope names | Not `openid`, `email`, `profile`, `phone`, `offline_access` or a user-only scope with `client_credentials` alone. For a client that already exists, a user-only scope only logs a warning instead of stopping startup |
 | `Bootstrap__Clients__N__RedirectUris__N` | none | absolute URI without fragment | Required for `authorization_code`. `https`, `http` on a loopback host or a private-use scheme; other `http` URIs need `Server__RequireHttps` off |
 | `Bootstrap__Clients__N__PostLogoutRedirectUris__N` | none | as redirect URIs | |
 | `Bootstrap__Scopes__N__Name` | none, required | `^[a-z0-9][a-z0-9._:-]{0,99}$`, not starting with `sharpid.` | |
 | `Bootstrap__Scopes__N__DisplayName` | none | text | Shown on the consent page |
 | `Bootstrap__Scopes__N__Description` | none | text | Shown on the consent page |
-| `Bootstrap__Scopes__N__Resources__N` | none | as scope names, not `sharpid` | The `aud` of access tokens granting the scope |
+| `Bootstrap__Scopes__N__Resources__N` | none | as scope names, not `sharpid`, or an absolute `https` URL of at most 500 characters without a fragment | The `aud` of access tokens granting the scope. Kept exactly as written; `http` URLs need a loopback host and `Server__RequireHttps` off |
+| `Bootstrap__Scopes__N__UserOnly` | `false` | `true`, `false` | `true` refuses the scope for Client Credentials. Applies only when the scope is created; change a stored scope through the Admin API |
 
 ## Registration
 

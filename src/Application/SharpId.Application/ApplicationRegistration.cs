@@ -32,6 +32,7 @@ public static class ApplicationRegistration
         services.AddScoped<MfaService>();
         services.AddScoped<AuthorizationService>();
         services.AddScoped<TokenService>();
+        services.AddScoped<ResourceService>();
         services.AddScoped<ClientService>();
         services.AddScoped<ScopeService>();
         services.AddScoped<BootstrapService>();

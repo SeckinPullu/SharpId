@@ -20,7 +20,7 @@ public sealed class BootstrapService(
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         // Declared clients may use declared scopes, which exist only once the bootstrap writes them.
-        var upcomingScopes = options.Scopes.Select(scope => scope.Name!).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyCollection<ScopeRequest> upcomingScopes = [.. options.Scopes];
 
         await ThrowIfInvalidAsync(upcomingScopes, cancellationToken);
 
@@ -36,14 +36,15 @@ public sealed class BootstrapService(
 
         foreach (var client in options.Clients)
         {
-            LogDeclared(
-                "Client",
-                client.ClientId!,
-                Created(await clientService.CreateAsync(client, client.ClientSecret, upcomingScopes, cancellationToken), ClientErrors.Exists));
+            // Creating validates again, and a scope that became user-only would fail a stored client there.
+            var created = !await clientService.ExistsAsync(client.ClientId!, cancellationToken)
+                && Created(await clientService.CreateAsync(client, client.ClientSecret, upcomingScopes, cancellationToken), ClientErrors.Exists);
+
+            LogDeclared("Client", client.ClientId!, created);
         }
     }
 
-    private async Task ThrowIfInvalidAsync(IReadOnlyCollection<string> upcomingScopes, CancellationToken cancellationToken)
+    private async Task ThrowIfInvalidAsync(IReadOnlyCollection<ScopeRequest> upcomingScopes, CancellationToken cancellationToken)
     {
         var problems = new List<string>();
 
@@ -55,7 +56,7 @@ public sealed class BootstrapService(
         for (var index = 0; index < options.Clients.Count; index++)
         {
             problems.AddRange(Describe(
-                "Clients", index, await clientService.ValidateAsync(options.Clients[index], upcomingScopes, cancellationToken)));
+                "Clients", index, await clientService.ValidateDeclaredAsync(options.Clients[index], upcomingScopes, cancellationToken)));
         }
 
         if (problems.Count > 0)

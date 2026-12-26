@@ -66,6 +66,21 @@ public sealed class ScopeCachingTests
         Assert.Null(await _store.GetAsync("v1:scope:orders", Cancellation));
     }
 
+    [Fact]
+    public async Task Scopes_and_resources_read_for_security_decisions_go_to_the_store_every_time()
+    {
+        _registry.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([Orders]);
+        _registry.HasResourceAsync("orders-api", Arg.Any<CancellationToken>()).Returns(true, false);
+
+        await _cachedRegistry.FindManyAsync(["orders"], Cancellation);
+        Assert.Equal([Orders], await _cachedRegistry.FindManyAsync(["orders"], Cancellation));
+        Assert.True(await _cachedRegistry.HasResourceAsync("orders-api", Cancellation));
+        Assert.False(await _cachedRegistry.HasResourceAsync("orders-api", Cancellation));
+
+        await _registry.Received(2).FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+        Assert.Null(await _store.GetAsync("v1:scope:orders", Cancellation));
+    }
+
     [Theory]
     [MemberData(nameof(Writes))]
     public async Task Every_write_drops_the_cached_scope(string write)

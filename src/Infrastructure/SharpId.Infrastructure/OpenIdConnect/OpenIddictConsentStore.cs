@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OpenIddict.Abstractions;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Authorization;
@@ -11,8 +12,11 @@ internal sealed class OpenIddictConsentStore(
     IOpenIddictAuthorizationManager authorizations,
     TimeProvider timeProvider) : IConsentStore
 {
+    // Part of the stored data, so it never changes. Consents without it were given for no particular resource.
+    private const string ResourceProperty = "resource";
+
     public async Task<string?> FindAsync(
-        Guid userId, string clientId, IReadOnlyCollection<string> scopes, CancellationToken cancellationToken = default)
+        Guid userId, string clientId, IReadOnlyCollection<string> scopes, string? resource, CancellationToken cancellationToken = default)
     {
         var applicationId = await ApplicationIdAsync(clientId, cancellationToken);
 
@@ -24,14 +28,20 @@ internal sealed class OpenIddictConsentStore(
             scopes: [.. scopes],
             cancellationToken: cancellationToken))
         {
-            return await authorizations.GetIdAsync(authorization, cancellationToken);
+            var properties = await authorizations.GetPropertiesAsync(authorization, cancellationToken);
+            var granted = properties.TryGetValue(ResourceProperty, out var value) ? value.GetString() : null;
+
+            if (granted == resource)
+            {
+                return await authorizations.GetIdAsync(authorization, cancellationToken);
+            }
         }
 
         return null;
     }
 
     public async Task<string> GrantAsync(
-        Guid userId, string clientId, IReadOnlyCollection<string> scopes, CancellationToken cancellationToken = default)
+        Guid userId, string clientId, IReadOnlyCollection<string> scopes, string? resource, CancellationToken cancellationToken = default)
     {
         var descriptor = new OpenIddictAuthorizationDescriptor
         {
@@ -42,6 +52,11 @@ internal sealed class OpenIddictConsentStore(
             Type = AuthorizationTypes.Permanent,
         };
         descriptor.Scopes.UnionWith(scopes);
+
+        if (resource is not null)
+        {
+            descriptor.Properties[ResourceProperty] = JsonSerializer.SerializeToElement(resource);
+        }
 
         var authorization = await authorizations.CreateAsync(descriptor, cancellationToken);
 

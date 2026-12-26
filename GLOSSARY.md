@@ -20,6 +20,18 @@ _Avoid_: App, relying party
 The built-in `sharpid-admin` client, which manages a deployment through the Admin API.
 _Avoid_: Admin user, superuser
 
+**Resource**:
+An API that access tokens are for, as a name or a URL; scopes list resources, and a token carries them in `aud`.
+_Avoid_: Audience, API identifier, target
+
+**Bound resource**:
+The one resource a client named when it asked for authorization, which every token of that grant is for.
+_Avoid_: Requested audience, resource indicator
+
+**User-only scope**:
+A scope only a user can grant, so a client acting for itself cannot request it.
+_Avoid_: Delegated scope, user scope
+
 **Declared client**:
 A client listed in the bootstrap configuration, created on start when missing and left as it is when present.
 _Avoid_: Seeded client, static client

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SharpId.Application.Abstractions.Authorization;
@@ -15,12 +16,14 @@ public sealed class BootstrapServiceTests
     private readonly IClientRegistry _clients = Substitute.For<IClientRegistry>();
     private readonly IScopeRegistry _scopes = Substitute.For<IScopeRegistry>();
     private readonly BootstrapOptions _options = new();
+    private readonly TestLogger<ClientService> _clientLogger = new();
 
     public BootstrapServiceTests()
     {
         _clients.TryCreateAsync(Arg.Any<ClientDto>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         _scopes.TryCreateAsync(Arg.Any<ScopeDto>(), Arg.Any<CancellationToken>()).Returns(true);
-        _scopes.FindMissingAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call => [.. call.Arg<IReadOnlyCollection<string>>().Select(name => new ScopeDto { Name = name })]);
     }
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -120,12 +123,91 @@ public sealed class BootstrapServiceTests
     {
         _options.Scopes.Add(new ScopeRequest { Name = "orders.read" });
         _options.Clients.Add(Worker());
-        _scopes.FindMissingAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns(call => [.. call.Arg<IReadOnlyCollection<string>>()]);
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
 
         await Service().RunAsync(Cancellation);
 
         await _clients.Received(1).TryCreateAsync(Arg.Is<ClientDto>(client => client.ClientId == "worker"), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_declared_user_only_scope_is_refused_for_a_declared_client_credentials_client()
+    {
+        _options.Scopes.Add(new ScopeRequest { Name = "orders.read", UserOnly = true });
+        _options.Clients.Add(Worker());
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().RunAsync(Cancellation));
+
+        Assert.Contains("Bootstrap:Clients:0:Scopes Without the authorization code grant", exception.Message, StringComparison.Ordinal);
+        await _scopes.DidNotReceive().TryCreateAsync(Arg.Any<ScopeDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stored_client_whose_scope_became_user_only_gives_a_warning_and_the_rest_is_created(bool stored)
+    {
+        _options.Scopes.Add(new ScopeRequest { Name = "orders.read", UserOnly = !stored });
+        _options.Clients.Add(Worker());
+        _options.Clients.Add(Worker() with { ClientId = "other", Scopes = [] });
+        UseStoredWorker();
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(stored ? [new ScopeDto { Name = "orders.read", UserOnly = true }] : []);
+
+        await Service().RunAsync(Cancellation);
+
+        var (level, message, _) = Assert.Single(_clientLogger.Entries);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Contains("worker", message, StringComparison.Ordinal);
+        Assert.Contains("orders.read", message, StringComparison.Ordinal);
+        await _clients.DidNotReceive().TryCreateAsync(Arg.Is<ClientDto>(client => client.ClientId == "worker"), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await _clients.Received(1).TryCreateAsync(Arg.Is<ClientDto>(client => client.ClientId == "other"), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await _clients.DidNotReceive().UpdateAsync(Arg.Any<ClientDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_missing_client_with_a_stored_user_only_scope_stops_the_bootstrap()
+    {
+        _options.Clients.Add(Worker());
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new ScopeDto { Name = "orders.read", UserOnly = true }]);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().RunAsync(Cancellation));
+
+        Assert.Contains("Bootstrap:Clients:0:Scopes Without the authorization code grant", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(_clientLogger.Entries);
+        await _clients.DidNotReceive().TryCreateAsync(Arg.Any<ClientDto>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("missing.scope", "does not exist")]
+    [InlineData("openid", "Without the authorization code grant")]
+    public async Task Every_other_broken_rule_still_stops_the_bootstrap_for_a_stored_client(string scope, string expected)
+    {
+        _options.Clients.Add(Worker() with { Scopes = ["orders.read", scope] });
+        UseStoredWorker();
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new ScopeDto { Name = "orders.read", UserOnly = true }]);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().RunAsync(Cancellation));
+
+        Assert.Contains(expected, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_stored_scope_decides_whether_it_is_user_only_since_its_declaration_is_ignored(bool stored, bool declared)
+    {
+        _options.Scopes.Add(new ScopeRequest { Name = "orders.read", UserOnly = declared });
+        _options.Clients.Add(Worker());
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new ScopeDto { Name = "orders.read", UserOnly = stored }]);
+
+        var exception = await Record.ExceptionAsync(() => Service().RunAsync(Cancellation));
+
+        Assert.Equal(stored, exception is InvalidOperationException);
     }
 
     [Fact]
@@ -146,13 +228,16 @@ public sealed class BootstrapServiceTests
     public async Task A_declared_client_with_a_missing_scope_stops_the_bootstrap()
     {
         _options.Clients.Add(Worker());
-        _scopes.FindMissingAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(["orders.read"]);
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().RunAsync(Cancellation));
 
         Assert.Contains("Bootstrap:Clients:0:Scopes", exception.Message, StringComparison.Ordinal);
         await _clients.DidNotReceive().TryCreateAsync(Arg.Any<ClientDto>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
+
+    private void UseStoredWorker() =>
+        _clients.FindAsync("worker", Arg.Any<CancellationToken>()).Returns(Worker().ToDto());
 
     private static DeclaredClient Worker() => new()
     {
@@ -166,8 +251,8 @@ public sealed class BootstrapServiceTests
     private BootstrapService Service()
     {
         var clientService = new ClientService(
-            _clients, _scopes, new ClientRequestValidator(new ServerOptions()), NullLogger<ClientService>.Instance);
-        var scopeService = new ScopeService(_scopes, _clients, new ScopeRequestValidator());
+            _clients, _scopes, new ClientRequestValidator(new ServerOptions()), _clientLogger);
+        var scopeService = new ScopeService(_scopes, _clients, new ScopeRequestValidator(new ServerOptions()));
 
         return new BootstrapService(_options, clientService, scopeService, NullLogger<BootstrapService>.Instance);
     }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Authorization;
 using SharpId.Application.Common;
+using SharpId.Application.Scopes;
 
 namespace SharpId.Application.Clients;
 
@@ -143,7 +144,7 @@ public sealed class ClientService(
 
     /// <summary>The one create path, for a generated secret or one the configuration gives.</summary>
     internal async Task<Result<ClientCreatedDto>> CreateAsync(
-        ClientRequest request, string? secret, IReadOnlyCollection<string> upcomingScopes, CancellationToken cancellationToken)
+        ClientRequest request, string? secret, IReadOnlyCollection<ScopeRequest> upcomingScopes, CancellationToken cancellationToken)
     {
         if (await ValidateAsync(request, upcomingScopes, cancellationToken) is { Count: > 0 } errors)
         {
@@ -157,23 +158,82 @@ public sealed class ClientService(
             : Result.Failure<ClientCreatedDto>(ClientErrors.Exists);
     }
 
-    /// <summary>The client's own rules, then whether every scope it names exists or is about to.</summary>
+    /// <summary>The client's own rules, then whether every scope it names exists or is about to, and fits its grants.</summary>
     internal async Task<IReadOnlyList<Error>> ValidateAsync(
-        ClientRequest request, IReadOnlyCollection<string> upcomingScopes, CancellationToken cancellationToken)
+        ClientRequest request, IReadOnlyCollection<ScopeRequest> upcomingScopes, CancellationToken cancellationToken)
+    {
+        var (errors, userOnly) = await CheckAsync(request, upcomingScopes, cancellationToken);
+
+        return userOnly.Count > 0 ? [.. errors, ClientErrors.UserOnlyScopes(userOnly)] : errors;
+    }
+
+    /// <summary>The same rules for a declared client, where user-only scopes give only a warning when the client already exists.</summary>
+    internal async Task<IReadOnlyList<Error>> ValidateDeclaredAsync(
+        ClientRequest request, IReadOnlyCollection<ScopeRequest> upcomingScopes, CancellationToken cancellationToken)
+    {
+        var (errors, userOnly) = await CheckAsync(request, upcomingScopes, cancellationToken);
+
+        if (userOnly.Count == 0)
+        {
+            return errors;
+        }
+
+        if (!await ExistsAsync(request.ClientId!, cancellationToken))
+        {
+            return [.. errors, ClientErrors.UserOnlyScopes(userOnly)];
+        }
+
+        // An admin may make a scope user-only at any time, which must not keep the server from starting.
+        logger.LogWarning(
+            "Declared client {ClientId} has client credentials alone, which cannot request the user-only scopes {Scopes}; it already exists and is left untouched",
+            request.ClientId,
+            string.Join(", ", userOnly));
+
+        return errors;
+    }
+
+    internal async Task<bool> ExistsAsync(string clientId, CancellationToken cancellationToken) =>
+        await clients.FindAsync(clientId, cancellationToken) is not null;
+
+    /// <summary>The broken rules, and apart from them the user-only scopes no user could grant the client.</summary>
+    private async Task<(IReadOnlyList<Error> Errors, IReadOnlyList<string> UserOnlyScopes)> CheckAsync(
+        ClientRequest request, IReadOnlyCollection<ScopeRequest> upcomingScopes, CancellationToken cancellationToken)
     {
         var errors = Validation.ToErrors(await validator.ValidateAsync(request, cancellationToken));
 
         if (errors.Count > 0)
         {
-            return errors;
+            return (errors, []);
         }
 
-        var stored = (request.Scopes ?? [])
-            .Where(scope => !StandardScopes.All.Contains(scope) && !upcomingScopes.Contains(scope))
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var names = (request.Scopes ?? []).Except(StandardScopes.All, StringComparer.Ordinal).ToList();
 
-        return stored.Count == 0 ? [] : [.. (await scopes.FindMissingAsync(stored, cancellationToken)).Select(ClientErrors.UnknownScope)];
+        if (names.Count == 0)
+        {
+            return ([], []);
+        }
+
+        var stored = await scopes.FindManyAsync(names, cancellationToken);
+        var unknown = new List<Error>();
+        var userOnly = new List<string>();
+
+        foreach (var name in names)
+        {
+            // The bootstrap leaves a stored scope as it is, so the stored flag wins over a declared one.
+            var flag = stored.FirstOrDefault(scope => scope.Name == name)?.UserOnly
+                ?? upcomingScopes.FirstOrDefault(scope => scope.Name == name)?.UserOnly;
+
+            if (flag is null)
+            {
+                unknown.Add(ClientErrors.UnknownScope(name));
+            }
+            else if (flag.Value)
+            {
+                userOnly.Add(name);
+            }
+        }
+
+        return (unknown, request.GrantTypes?.Contains(GrantTypes.AuthorizationCode) == true ? [] : userOnly);
     }
 
     /// <summary>The stored client, unless it is the admin client or missing.</summary>

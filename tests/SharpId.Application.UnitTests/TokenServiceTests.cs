@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Abstractions.Persistence;
 using SharpId.Application.Authorization;
+using SharpId.Application.Scopes;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.UnitTests;
@@ -11,6 +13,10 @@ public sealed class TokenServiceTests
     private const string ClientId = "web";
 
     private readonly IUserRepository _users = Substitute.For<IUserRepository>();
+    private readonly IScopeRegistry _scopes = Substitute.For<IScopeRegistry>();
+
+    public TokenServiceTests() =>
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -56,18 +62,18 @@ public sealed class TokenServiceTests
     }
 
     [Fact]
-    public void Only_the_admin_client_can_request_the_admin_scope()
+    public async Task Only_the_admin_client_can_request_the_admin_scope()
     {
         var service = Service();
 
-        Assert.Equal(TokenErrors.InvalidScope, service.AuthorizeClient("worker", [AdminApi.Scope]).Errors[0].Code);
-        Assert.True(service.AuthorizeClient(AdminApi.ClientId, [AdminApi.Scope]).IsSuccess);
+        Assert.Equal(TokenErrors.InvalidScope, (await service.AuthorizeClientAsync("worker", [AdminApi.Scope], Cancellation)).Errors[0].Code);
+        Assert.True((await service.AuthorizeClientAsync(AdminApi.ClientId, [AdminApi.Scope], Cancellation)).IsSuccess);
     }
 
     [Fact]
-    public void Client_credentials_keep_the_requested_api_scopes()
+    public async Task Client_credentials_keep_the_requested_api_scopes()
     {
-        var result = Service().AuthorizeClient("worker", ["orders.read", "orders.write"]);
+        var result = await Service().AuthorizeClientAsync("worker", ["orders.read", "orders.write"], Cancellation);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(["orders.read", "orders.write"], result.Value);
@@ -79,14 +85,26 @@ public sealed class TokenServiceTests
     [InlineData(StandardScopes.Profile)]
     [InlineData(StandardScopes.Phone)]
     [InlineData(StandardScopes.OfflineAccess)]
-    public void Client_credentials_cannot_request_user_scopes(string scope)
+    public async Task Client_credentials_cannot_request_user_scopes(string scope)
     {
-        var result = Service().AuthorizeClient("worker", ["orders.read", scope]);
+        var result = await Service().AuthorizeClientAsync("worker", ["orders.read", scope], Cancellation);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(TokenErrors.InvalidScope, result.Errors[0].Code);
         Assert.Contains(scope, result.Errors[0].Message, StringComparison.Ordinal);
     }
 
-    private TokenService Service() => new(_users, NullLogger<TokenService>.Instance);
+    [Fact]
+    public async Task Client_credentials_cannot_request_a_user_only_scope()
+    {
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new ScopeDto { Name = "orders.read" }, new ScopeDto { Name = "meetings.read", UserOnly = true }]);
+
+        var result = await Service().AuthorizeClientAsync("worker", ["orders.read", "meetings.read"], Cancellation);
+
+        Assert.Equal(TokenErrors.InvalidScope, result.Errors[0].Code);
+        Assert.Equal("Client credentials cannot request meetings.read.", result.Errors[0].Message);
+    }
+
+    private TokenService Service() => new(_users, _scopes, NullLogger<TokenService>.Instance);
 }

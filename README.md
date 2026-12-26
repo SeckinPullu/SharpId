@@ -15,7 +15,7 @@ It is built on [OpenIddict](https://documentation.openiddict.com) and ASP.NET Co
 | Area | What you get |
 |---|---|
 | Protocol | Authorization Code with mandatory PKCE (`S256`), refresh token rotation with reuse detection, Client Credentials, discovery, `userinfo`, end session |
-| Tokens | Signed JWT access tokens (RS256) that APIs validate offline through JWKS; `aud` from API scopes, `role` from user roles |
+| Tokens | Signed JWT access tokens (RS256) that APIs validate offline through JWKS; `aud` from API scopes or the requested `resource` (RFC 8707), `role` from user roles |
 | Users | Registration, login, logout, email confirmation, password reset, account lockout, roles |
 | MFA | TOTP authenticator apps (RFC 6238) with QR enrollment and one-time recovery codes; `amr` in the `id_token` |
 | Login UI | Server-rendered pages in English and Turkish, with your product name, logo, favicon and accent colors |
@@ -104,7 +104,7 @@ flowchart LR
 | **User** | A person who signs in through SharpId |
 | **Client** | An application registered with SharpId that requests tokens. `Public` clients (SPAs, mobile apps) have no secret and rely on PKCE; `Confidential` clients (server-side apps, services) have a secret |
 | **Scope** | A permission a client asks for. `openid`, `profile`, `email`, `phone` and `offline_access` are built in; you add API scopes such as `orders.read` |
-| **Resource** | The audience of an API. A scope lists resources, and access tokens that grant the scope carry them in `aud` |
+| **Resource** | The audience of an API, as a name or a URL. A scope lists resources, and access tokens that grant the scope carry them in `aud`, or only the one the client asked for with `resource` |
 | **Consent** | The user's approval of the scopes a client asks for. `Explicit` clients show a consent page once; `Implicit` (first-party) clients skip it |
 | **Role** | A named permission a user holds, listed in access tokens under `role` |
 | **Admin client** | The built-in `sharpid-admin` client, which manages a deployment through the Admin API |
@@ -653,7 +653,7 @@ Rules the server enforces:
 
 - `client_credentials` needs a `Confidential` client; a `Public` client has no secret.
 - `refresh_token` needs `authorization_code`.
-- A client with `client_credentials` alone cannot have `openid`, `email`, `profile`, `phone` or `offline_access`.
+- A client with `client_credentials` alone cannot have `openid`, `email`, `profile`, `phone`, `offline_access` or a [user-only scope](#scopes-and-resources).
 - Redirect URIs have no fragment and use `https`, `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`), or a private-use scheme containing a dot such as `com.example.app:/callback` (RFC 8252). Other `http` URIs need `Server__RequireHttps=false`.
 
 ### Which client type to choose
@@ -668,22 +668,30 @@ Rules the server enforces:
 
 ### Scopes and resources
 
-The built-in scopes are `openid`, `profile`, `email`, `phone`, `offline_access` and `sharpid.admin`. Add a scope for each API permission, and give it the API's **resource** name, which becomes `aud` in access tokens:
+The built-in scopes are `openid`, `profile`, `email`, `phone`, `offline_access` and `sharpid.admin`. Add a scope for each API permission, and give it the API's **resource**, which becomes `aud` in access tokens:
 
 ```json
 {
   "name": "orders.read",
   "displayName": "Read your orders",
   "description": "Lets the app see your order history.",
-  "resources": ["orders-api"]
+  "resources": ["orders-api"],
+  "userOnly": false
 }
 ```
 
-Names and resources match `^[a-z0-9][a-z0-9._:-]{0,99}$`. Names starting with `sharpid.` and the resource `sharpid` are reserved. Deleting a scope a client still uses answers 409 with those clients' IDs.
+| Field | Values | Notes |
+|---|---|---|
+| `name` | `^[a-z0-9][a-z0-9._:-]{0,99}$` | Never changes |
+| `displayName`, `description` | text | Shown on the consent page |
+| `resources` | names of the same shape as `name`, or absolute `https` URLs such as `https://mcp.example.com/mcp` | URLs have at most 500 characters and no fragment, and are kept exactly as given: `https://mcp.example.com/mcp/` is another resource. `http` URLs need a loopback host and `Server__RequireHttps=false` |
+| `userOnly` | `true`, `false` (default) | `true` for a permission only a user can grant. Client Credentials requests for it fail with `invalid_scope` |
+
+Use a URL when clients name the API with the [`resource` parameter](#resource-indicators), as MCP clients do. Names starting with `sharpid.` and the resource `sharpid` are reserved. Deleting a scope a client still uses answers 409 with those clients' IDs.
 
 ### Declaring clients and scopes in configuration
 
-`Bootstrap__...` settings create clients and scopes at startup **when they are missing** and leave them untouched when present, so later changes through the Admin API are kept. An invalid declaration stops startup.
+`Bootstrap__...` settings create clients and scopes at startup **when they are missing** and leave them untouched when present, so later changes through the Admin API are kept. An invalid declaration stops startup. One case only logs a warning, because an admin can cause it later: a declared client with `client_credentials` alone that already exists, while one of its scopes has become `userOnly`. A client that would have to be created with such a scope still stops startup.
 
 ```yaml
 services:
@@ -693,6 +701,12 @@ services:
       Bootstrap__Scopes__0__Name: orders.read
       Bootstrap__Scopes__0__DisplayName: Read your orders
       Bootstrap__Scopes__0__Resources__0: orders-api
+
+      # A scope of an MCP server that only users can grant
+      Bootstrap__Scopes__1__Name: meetings.read
+      Bootstrap__Scopes__1__DisplayName: Read your meetings
+      Bootstrap__Scopes__1__Resources__0: https://mcp.example.com/mcp
+      Bootstrap__Scopes__1__UserOnly: "true"
 
       # A first-party web app
       Bootstrap__Clients__0__ClientId: shop-web
@@ -786,6 +800,22 @@ Authorization parameters SharpId honours:
 | `state`, `nonce` | Echoed back as usual |
 | `prompt=login`, `max_age` | Forces a new sign-in, MFA included. Check `auth_time` in the `id_token`, since the user can edit the URL |
 | `prompt=consent` | Shows the consent page again |
+| `resource` | The URL of the one API the tokens are for; see [Resource indicators](#resource-indicators) |
+
+#### Resource indicators
+
+A client can say which API it wants a token for with `resource` (RFC 8707). MCP clients always send it. The access token's `aud` is then exactly that URL, whatever other resources the scopes have:
+
+```text
+/connect/authorize?...&scope=openid%20meetings.read&resource=https%3A%2F%2Fmcp.example.com%2Fmcp
+```
+
+- Every API scope in the request must list the URL in its `resources`, character by character, and there must be at least one such scope.
+- The code and the refresh token stay bound to the resource. Token requests may repeat `resource` or leave it out, with the same `aud`; a different one gives `invalid_target` and leaves the code or refresh token usable.
+- When the scopes no longer list the resource, exchanges fail with `invalid_target`.
+- Consent is stored per resource, so a user approves each API separately.
+- Client Credentials requests take `resource` under the same rules.
+- Without `resource`, `aud` lists the resources of all granted scopes.
 
 #### Refresh tokens
 
@@ -797,7 +827,7 @@ Authorization parameters SharpId honours:
 
 #### Client Credentials
 
-For machine-to-machine calls. The access token's `sub` is the `client_id`; there is no `id_token`, no refresh token and no `role`. User scopes (`openid`, `email`, `profile`, `phone`, `offline_access`) are rejected with `invalid_scope`.
+For machine-to-machine calls. The access token's `sub` is the `client_id`; there is no `id_token`, no refresh token and no `role`. The [user-only scopes](#scopes-and-resources), which are `openid`, `email`, `profile`, `phone`, `offline_access` and those marked `userOnly`, are rejected with `invalid_scope`, also for a client that can sign users in as well.
 
 #### Logout
 
@@ -815,7 +845,7 @@ Send the browser to `/connect/endsession` with `post_logout_redirect_uri` (regis
 | `amr` | yes | no | no | `["pwd"]`, `["pwd","otp","mfa"]` with an authenticator code, `["pwd","mfa"]` with a recovery code |
 | `scope` | no | yes | no | Space-separated string |
 | `client_id` | no | yes | no | |
-| `aud` | the client | resources of the granted scopes | | Left out of access tokens when no granted scope has a resource |
+| `aud` | the client | the requested `resource`, or the resources of the granted scopes | | A string for one resource, an array for several. Left out of access tokens when no granted scope has a resource |
 | `role` | no | yes | no | Always a JSON array, left out when the user has no roles |
 
 Access tokens are signed, unencrypted JWTs with the header `typ: at+jwt` and algorithm RS256. Personal data never appears in access tokens. A decoded access token looks like this:
@@ -1672,7 +1702,7 @@ A web app calls two APIs on behalf of the user, and a worker calls one of them o
 A partner's app reads a user's data with the user's permission and keeps access while the user is away.
 
 - Create a `Confidential` client with `consentType: "Explicit"` and the scopes `openid offline_access orders.read`.
-- The first sign-in shows the consent page with the client's display name and each scope's display name and description. The consent is stored and asked again only for new scopes or `prompt=consent`.
+- The first sign-in shows the consent page with the client's display name and each scope's display name and description. The consent is stored and asked again only for new scopes, another `resource` or `prompt=consent`.
 - Rotate the partner's secret with `POST /api/v1/clients/{id}/secret`, which returns the new secret once.
 - Delete the client to revoke the partner: its authorizations and tokens go with it.
 
@@ -1710,7 +1740,7 @@ services:
       Keys__SigningCertificates__1__PfxPassword: ${OLD_PFX_PASSWORD}
 ```
 
-Entry 0 signs; the others stay in JWKS so tokens signed with them still validate. See [Signing keys and certificates](#signing-keys-and-certificates).
+Entry 0 signs; the others stay in JWKS so tokens signed with them still validate. Before a certificate becomes entry 0, publish it as a further entry for 2 days. See [Signing keys and certificates](#signing-keys-and-certificates).
 
 ---
 
@@ -1740,8 +1770,8 @@ The token carries `aud` `sharpid` and the `sharpid.admin` scope, which only `sha
 | `DELETE /api/v1/clients/{clientId}` | Delete a client with its authorizations and tokens |
 | `GET /api/v1/scopes` | List scopes, built-in ones first and marked `builtIn` |
 | `GET /api/v1/scopes/{name}` | Get a scope |
-| `POST /api/v1/scopes` | Create a scope |
-| `PUT /api/v1/scopes/{name}` | Replace a scope |
+| `POST /api/v1/scopes` | Create a scope (`name`, `displayName`, `description`, `resources`, `userOnly`) |
+| `PUT /api/v1/scopes/{name}` | Replace a scope; a left-out `userOnly` becomes `false` |
 | `DELETE /api/v1/scopes/{name}` | Delete a scope; 409 while a client uses it |
 | `GET /api/v1/users?email=&role=` | List users, filtered by exact email and/or role |
 | `GET /api/v1/users/{id}` | Get a user |
@@ -2049,7 +2079,14 @@ To abort, swap the values (`MasterSecret=<old>`, `PreviousSecrets__0=<new>`): th
 
 - By default SharpId generates **RSA-2048** signing keys (RS256) and AES-256 encryption keys on the first start, stores them encrypted in the database and rotates them every 90 days. A new signing key appears in JWKS 2 days before it starts signing, so resource servers that cache JWKS learn it in time. A retired key is deleted once its successor has been in use for the refresh token lifetime plus a day.
 - Each replica reloads the keys every hour.
-- To sign with a mounted certificate instead, set `Keys__SigningCertificates__0__CertificatePath` and `__KeyPath` (PEM), or `__PfxPath` and `__PfxPassword`. Entry 0 signs, the others are published for verification, so roll over by adding the new certificate as entry 0 and keeping the old one as entry 1 until its tokens expire. Certificates must be RSA, at least 2048 bits and not expired; they are read at startup. Switching between a certificate and database keys invalidates tokens signed with the previous key.
+- To sign with a mounted certificate instead, set `Keys__SigningCertificates__0__CertificatePath` and `__KeyPath` (PEM), or `__PfxPath` and `__PfxPassword`. Entry 0 signs, the others are published for verification. Certificates must be RSA, at least 2048 bits and not expired; they are read at startup. Switching between a certificate and database keys invalidates tokens signed with the previous key.
+- Roll a certificate over in this order, so resource servers that cache JWKS know the new one before it signs:
+  1. Add the new certificate as a further entry, after the current one, and restart every replica. It is published and does not sign yet.
+  2. Wait 2 days, as the database keys do.
+  3. Make the new certificate entry 0 with the old one after it, and restart.
+  4. Keep the old one until the last token it signed has expired. Refresh tokens are signed too, so wait `Tokens__RefreshTokenLifetime` (14 days by default) from step 3, then remove it and restart.
+
+  An expired certificate in the list stops startup, so begin at least 2 days plus the refresh token lifetime before the old one expires.
 
 ### Multi-factor authentication
 
@@ -2157,7 +2194,9 @@ SELECT "Timestamp", "Level", "Message" FROM "Logs" ORDER BY "Timestamp" DESC LIM
 | `/health/ready` stays unhealthy | The database is unreachable or a migration is pending. Check the logs and `Database__ConnectionString` |
 | Client library says the issuer does not match | The issuer is `https://auth.example.com/` with a trailing slash. Configure it exactly so |
 | `redirect_uri` rejected | Redirect URIs match exactly: scheme, host, port, path and trailing slash. Register the exact URI |
-| `invalid_scope` | The client is not registered for the scope, the scope does not exist, a user scope was asked with Client Credentials, or `sharpid.admin` was asked in the code flow |
+| `invalid_scope` | The client is not registered for the scope, the scope does not exist, a user-only scope was asked with Client Credentials, `sharpid.admin` was asked in the code flow, or an API scope does not list the requested `resource` |
+| `invalid_target` | No scope lists the `resource` exactly as sent (check the trailing slash), the request has more than one, none of its scopes belongs to it, or a code or refresh token was redeemed for another resource than it was granted for |
+| `invalid_request` naming `resource` | The value is not an absolute URL or has a fragment. Names such as `orders-api` cannot be requested; leave `resource` out |
 | `invalid_client` | Wrong secret, or the secret was not URL-encoded in Basic authentication. Use hex secrets |
 | `invalid_grant` on refresh | The refresh token was already used (reuse revokes the whole authorization), it expired, the user changed their password, or the user is deactivated or deleted |
 | No refresh token | Ask for `offline_access`, and give the client the `refresh_token` grant |

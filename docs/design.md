@@ -78,7 +78,7 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Authorization Code with mandatory PKCE (`S256` only), refresh token rotation, Client Credentials, discovery, `userinfo` and `id_token`. Implicit and Password grants stay disabled, and v1 has no introspection or revocation endpoint.
 - Endpoints: `/connect/authorize`, `/connect/token`, `/connect/userinfo`, `/connect/endsession`, `/.well-known/openid-configuration` and `/.well-known/jwks`.
 - Clients authenticate at the token endpoint with `client_secret_basic` or `client_secret_post`; public clients rely on PKCE alone.
-- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud` from the resources of the granted scopes, left out when those scopes have none. `aud` arrives with Slice 7 and `role` with Slice 7b.
+- Access tokens are signed, unencrypted JWTs so resource servers can validate them with JWKS. Their claims are `sub`, `scope`, `client_id` and `role`, plus `aud`: the [requested resource](#resource-indicators), or without one the resources of the granted scopes, left out when those scopes have none. `aud` arrives with Slice 7 and `role` with Slice 7b.
 - `role` lists the user's roles in the access token only, never in the `id_token` or `userinfo`, and code and refresh exchanges read it again. It is always a JSON array, even with one role, and is left out for a user without roles. Client Credentials tokens carry no `role`.
 - `amr` (RFC 8176) lists in the `id_token` how the user signed in: `["pwd"]` for a password alone, `["pwd","otp","mfa"]` with an authenticator code and `["pwd","mfa"]` with a recovery code. It is always a JSON array, never in access tokens or `userinfo`, and like `auth_time` it describes the session that granted the authorization.
 - Personal data reaches clients only through `id_token` and `userinfo`, and only for the granted scopes: `email`, `profile` and `phone`.
@@ -86,11 +86,24 @@ The slnx has the solution folders `Core`, `Application`, `Infrastructure`, `API`
 - Refresh tokens are issued only for the `offline_access` scope and only to clients with the `refresh_token` grant permission, public clients included. `offline_access` goes through consent like any other scope, without requiring `prompt=consent`.
 - Refresh tokens rotate: every use returns a new one, and the lifetime slides without an absolute cap. A reused refresh token is rejected without leeway, and every token of its authorization is revoked; the consent itself stays.
 - Code and refresh token exchanges check that the user still exists and is active, answering `invalid_grant` otherwise, and re-read the user's claims for the new `id_token` while keeping `auth_time` and `amr`. Ending the browser session leaves refresh tokens untouched.
-- Client Credentials is for confidential clients. The access token's `sub` is the `client_id`; no `id_token` or refresh token is issued, and `openid`, `email`, `profile`, `phone` and `offline_access` are rejected with `invalid_scope`.
-- Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization and asked again only for new scopes or `prompt=consent`.
+- Client Credentials is for confidential clients. The access token's `sub` is the `client_id`; no `id_token` or refresh token is issued, and `openid`, `email`, `profile`, `phone`, `offline_access` and [user-only scopes](#scopes) are rejected with `invalid_scope`, also when the client has the authorization code grant too.
+- Consent is set per client: `Explicit` by default, `Implicit` for first-party apps. A consent is stored as a permanent OpenIddict authorization with the requested resource in its `Properties`, and asked again only for new scopes, another resource or `prompt=consent`. A consent without a resource, which includes those from before Slice 15, covers only requests without one.
 - `prompt=login` and `max_age` make the user sign in again, with both steps for a user who has MFA ([Multi-factor authentication](#multi-factor-authentication)), and the `id_token` always carries `auth_time`. Whoever holds the browser can edit the authorization URL, so clients that need a fresh sign-in check `auth_time`, as OpenID Connect requires.
 - Authorization rejects a client with an unsupported consent type before asking the user to sign in. Authorization and `userinfo` check that the user still exists and is active.
 - Ending a session needs a confirmation unless a valid `id_token_hint` names the signed-in user. An invalid end session request, such as one with an unregistered `post_logout_redirect_uri`, lands on the login page without signing out.
+
+### Resource indicators
+
+- A client can name the API it wants a token for with `resource` (RFC 8707) at the authorize and token endpoints, as MCP clients always do. The access token's `aud` is then exactly that string. Only absolute URIs can be requested, so a resource that is a plain name such as `orders-api` reaches `aud` through its scopes alone.
+- SharpId decides from the stored scopes, read from the database on every request, instead of OpenIddict's static resource list and per-client resource permissions, which are turned off. Values are compared ordinally, exactly as stored: a trailing slash or another case is another resource.
+- At the authorize endpoint, and for Client Credentials at the token endpoint:
+  - more than one `resource`, or one that no stored scope lists: `invalid_target`;
+  - a requested stored scope that does not list it: `invalid_scope`;
+  - no requested scope that lists it, for example `openid` alone: `invalid_target`, since a client must not get an `aud` for an API it has no scope for.
+- The description sent to the client is the same for an unknown resource and for one none of the scopes lists; the log has the reason. OpenIddict itself answers `invalid_request` to a value that is not an absolute URI or has a fragment. Like every request validation error, these errors of the authorize endpoint are shown in the browser and not sent to the redirect URI.
+- The code and the refresh token carry the resource in a private claim that reaches no access token, `id_token` or `userinfo`. An exchange may repeat the resource or leave it out; another one, or any when the authorization request named none, gives `invalid_target`. So does an exchange whose scopes, after a refresh narrowed them, no longer include one that lists the resource.
+- The check runs before the code or refresh token is redeemed, so a refused exchange uses up nothing and does not count as reuse.
+- Without `resource`, `aud` lists the current resources of every granted scope, as before.
 
 ## Users
 
@@ -215,7 +228,7 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 - A retired key is deleted once its successor has been in use for `Tokens__RefreshTokenLifetime` plus a day, since refresh tokens and codes are signed and encrypted with it. Shortening the lifetime therefore invalidates older refresh tokens sooner.
 - When no key is fit for use, for example after a long stop, a new one is created and used at once.
 - Data Protection rotates its own keys every 90 days through the database key store.
-- A mounted certificate can replace the signing key: `Keys__SigningCertificates__N__CertificatePath` and `__KeyPath` (PEM), or `__PfxPath` and `__PfxPassword`. Entry 0 signs and the others are published in JWKS for verification, so operators roll certificates over through the list. Certificates are read at startup only, and a missing, unreadable, non-RSA, shorter than 2048 bits or expired one stops startup.
+- A mounted certificate can replace the signing key: `Keys__SigningCertificates__N__CertificatePath` and `__KeyPath` (PEM), or `__PfxPath` and `__PfxPassword`. Entry 0 signs and the others are published in JWKS for verification, so operators roll certificates over through the list: add the new certificate as a further entry, which publishes it without signing, and restart; wait 2 days, as the database keys do, so resource servers caching JWKS learn it; then make it entry 0 with the old one after it and restart; and remove the old one once the last token it signed has expired. Codes and refresh tokens are signed too, so that takes `Tokens__RefreshTokenLifetime` from the second restart. The order is documented, not enforced. Certificates are read at startup only, and a missing, unreadable, non-RSA, shorter than 2048 bits or expired one stops startup.
 - With a certificate, encryption keys stay in the database and keep rotating, while database signing keys are neither used, published nor rotated. Switching between a certificate and database signing keys therefore invalidates tokens signed with the previous one.
 
 ## Background jobs
@@ -239,7 +252,7 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 
 - A bootstrap service runs after migrations and before the server keys load, so `/health/ready` waits for it. Every declaration is checked before anything is written. A unique constraint violation or concurrency conflict from a replica bootstrapping at the same time counts as already present, so a conflict reruns the bootstrap once; any other failure stops startup.
 - `Bootstrap__AdminClientSecret` creates the `sharpid-admin` Client Credentials client when missing and resets its secret when it differs, so changing the setting rotates the secret. Without it the `/api/v1` routes return 404, everything else runs and an existing `sharpid-admin` client stays. A replica that restarts with the old secret during a rolling deploy writes it back, so finish the deploy before relying on the new one.
-- `Bootstrap__Clients__N__...` declares clients with the Admin API's client fields plus `ClientSecret`. `Bootstrap__Scopes__N__Name`, `__DisplayName`, `__Description` and `__Resources__N` declare scopes. Both are created when missing and left untouched when present, which is logged. An invalid declaration stops startup.
+- `Bootstrap__Clients__N__...` declares clients with the Admin API's client fields plus `ClientSecret`. `Bootstrap__Scopes__N__Name`, `__DisplayName`, `__Description`, `__Resources__N` and `__UserOnly` declare scopes. Both are created when missing and left untouched when present, which is logged. An invalid declaration stops startup, with one exception: a declared client that already exists does not stop it when only its [user-only scopes](#scopes) break the rules, since an admin may set `userOnly` at any time. A warning names the client and the scopes instead.
 - Configured secrets are at least 32 characters.
 
 ### Reserved names
@@ -252,14 +265,16 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 - A client has `clientId`, `displayName`, `type` (`Public` or `Confidential`), `consentType`, `grantTypes` (`authorization_code`, `refresh_token`, `client_credentials`), `scopes`, `redirectUris` and `postLogoutRedirectUris`. The server maps them to OpenIddict permissions and requires PKCE with `authorization_code`.
 - `clientId` matches `^[a-z0-9][a-z0-9._-]{0,99}$`. `clientId` and `type` never change after creation.
 - The server generates a 32-byte secret for a confidential client and returns it once: at creation, and from `POST /api/v1/clients/{id}/secret`, which rotates it.
-- `client_credentials` needs a confidential client, and a public client has no secret. `authorization_code` needs a redirect URI, and `refresh_token` needs `authorization_code`. A client with `client_credentials` alone cannot have `openid`, `email`, `profile`, `phone` or `offline_access`. Every scope must exist.
+- `client_credentials` needs a confidential client, and a public client has no secret. `authorization_code` needs a redirect URI, and `refresh_token` needs `authorization_code`. A client with `client_credentials` alone cannot have `openid`, `email`, `profile`, `phone`, `offline_access` or a user-only scope; for a declared client a scope declared in the same configuration counts, unless it is already stored, since the stored one stays as it is. Every scope must exist.
 - Redirect and post-logout URIs are absolute, have no fragment, and use `https`, `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`) or a private-use scheme containing a dot (RFC 8252). Other `http` URIs need `Server__RequireHttps` off.
 - Endpoints: list, get, create, `PUT` as a full replacement, and delete. Deleting a client deletes its authorizations and tokens.
 
 ### Scopes
 
-- A scope has `name`, `displayName`, `description` and `resources`. Names and resources match `^[a-z0-9][a-z0-9._:-]{0,99}$`.
-- The list includes the built-in `openid`, `email`, `profile`, `phone`, `offline_access` and `sharpid.admin`, marked `builtIn`, which cannot change.
+- A scope has `name`, `displayName`, `description`, `resources` and `userOnly`. Names match `^[a-z0-9][a-z0-9._:-]{0,99}$`.
+- A resource is a name of the same shape, or an absolute `https` URL of at most 500 characters without a fragment or whitespace, such as `https://mcp.example.com/mcp`. `http` is allowed on a loopback host only, and only with `Server__RequireHttps` off. A URL is stored exactly as given, without normalizing it.
+- `userOnly` (default `false`) marks a scope only a user can grant: Client Credentials requests for it fail with `invalid_scope`, and a client with `client_credentials` alone cannot have it. It lives in the `Properties` of OpenIddict's scope and is never read from the cache. Setting it on a scope such a client already has does not change the client, whose requests for the scope then fail.
+- The list includes the built-in `openid`, `email`, `profile`, `phone`, `offline_access` and `sharpid.admin`, marked `builtIn`, which cannot change. All of them are `userOnly` except `sharpid.admin`, which only Client Credentials grant.
 - Deleting a scope a client uses returns 409 with those clients' IDs.
 
 ### Users and roles
@@ -397,5 +412,6 @@ See [ADR-0010](adr/0010-secret-rotation-state-and-rolling-updates.md).
 | 11 | UI | Localization, branding |
 | 12 | Secret rotation | Re-encryption, blind index and key rewrap |
 | 13 | Distribution | Multi-arch image with self-probe health check, secret files, GHCR release, Compose, Swarm and Kubernetes samples, configuration and deployment docs |
+| 15 | Resource indicators | `resource` (RFC 8707), URL resources, `userOnly` scopes, consent per resource, certificate rollover docs |
 
 Production use needs slices 9 to 12 complete.

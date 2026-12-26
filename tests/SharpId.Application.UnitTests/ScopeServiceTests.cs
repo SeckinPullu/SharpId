@@ -1,6 +1,7 @@
 using NSubstitute;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Common;
+using SharpId.Application.Options;
 using SharpId.Application.Scopes;
 
 namespace SharpId.Application.UnitTests;
@@ -32,6 +33,20 @@ public sealed class ScopeServiceTests
             page.Items.Select(scope => scope.Name));
         Assert.Equal([true, true, true, true, true, true, false, false], page.Items.Select(scope => scope.BuiltIn));
         Assert.Equal(["sharpid"], page.Items[5].Resources);
+
+        // Only the admin client gets the admin scope, and it has no user.
+        Assert.Equal([true, true, true, true, true, false, false, false], page.Items.Select(scope => scope.UserOnly));
+    }
+
+    [Fact]
+    public async Task A_scope_keeps_its_resources_exactly_as_given_and_is_not_user_only_by_default()
+    {
+        var scope = (await Service().CreateAsync(
+            new ScopeRequest { Name = "meetings.read", Resources = ["https://MCP.example.com/mcp/", "https://mcp.example.com/mcp"] }, Cancellation)).Value;
+
+        Assert.Equal(["https://MCP.example.com/mcp/", "https://mcp.example.com/mcp"], scope.Resources);
+        Assert.False(scope.UserOnly);
+        Assert.True((await Service().CreateAsync(new ScopeRequest { Name = "meetings.read", UserOnly = true }, Cancellation)).Value.UserOnly);
     }
 
     [Fact]
@@ -115,5 +130,5 @@ public sealed class ScopeServiceTests
         Assert.Equal([ScopeErrors.NotFound], (await Service().DeleteAsync("orders", Cancellation)).Errors);
     }
 
-    private ScopeService Service() => new(_scopes, _clients, new ScopeRequestValidator());
+    private ScopeService Service() => new(_scopes, _clients, new ScopeRequestValidator(new ServerOptions()));
 }

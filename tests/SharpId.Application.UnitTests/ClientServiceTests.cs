@@ -4,6 +4,7 @@ using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Clients;
 using SharpId.Application.Common;
 using SharpId.Application.Options;
+using SharpId.Application.Scopes;
 
 namespace SharpId.Application.UnitTests;
 
@@ -17,7 +18,8 @@ public sealed class ClientServiceTests
         _clients.TryCreateAsync(Arg.Any<ClientDto>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         _clients.UpdateAsync(Arg.Any<ClientDto>(), Arg.Any<CancellationToken>()).Returns(true);
         _clients.SetSecretAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        _scopes.FindMissingAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call => [.. call.Arg<IReadOnlyCollection<string>>().Select(name => new ScopeDto { Name = name })]);
     }
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -56,7 +58,7 @@ public sealed class ClientServiceTests
     [Fact]
     public async Task A_scope_that_does_not_exist_is_rejected_and_nothing_is_created()
     {
-        _scopes.FindMissingAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(["orders.read"]);
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
 
         var result = await Service().CreateAsync(ClientRequestValidatorTests.Worker, Cancellation);
 
@@ -69,7 +71,35 @@ public sealed class ClientServiceTests
     {
         await Service().CreateAsync(ClientRequestValidatorTests.WebClient, Cancellation);
 
-        await _scopes.DidNotReceive().FindMissingAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+        await _scopes.DidNotReceive().FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_client_with_client_credentials_alone_cannot_have_a_user_only_scope()
+    {
+        UseUserOnlyScope("orders.read");
+        _clients.FindAsync("worker", Arg.Any<CancellationToken>()).Returns(Stored(ClientType.Confidential) with { ClientId = "worker" });
+
+        var created = await Service().CreateAsync(ClientRequestValidatorTests.Worker, Cancellation);
+        var updated = await Service().UpdateAsync("worker", ClientRequestValidatorTests.Worker, Cancellation);
+
+        Assert.Equal([ClientErrors.UserOnlyScopes(["orders.read"])], created.Errors);
+        Assert.Equal([ClientErrors.UserOnlyScopes(["orders.read"])], updated.Errors);
+        await _clients.DidNotReceive().TryCreateAsync(Arg.Any<ClientDto>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await _clients.DidNotReceive().UpdateAsync(Arg.Any<ClientDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_client_that_also_signs_users_in_may_have_a_user_only_scope()
+    {
+        UseUserOnlyScope("orders.read");
+        var request = ClientRequestValidatorTests.Worker with
+        {
+            GrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials],
+            RedirectUris = ["https://app.example.com/callback"],
+        };
+
+        Assert.True((await Service().CreateAsync(request, Cancellation)).IsSuccess);
     }
 
     [Fact]
@@ -146,6 +176,10 @@ public sealed class ClientServiceTests
         Assert.False((await Service().ListAsync(new PageRequest(offset, limit), Cancellation)).IsSuccess);
 
     private static ClientDto Stored(ClientType type) => new() { ClientId = "web", Type = type };
+
+    private void UseUserOnlyScope(string name) =>
+        _scopes.FindManyAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new ScopeDto { Name = name, UserOnly = true }]);
 
     private ClientService Service() =>
         new(_clients, _scopes, new ClientRequestValidator(new ServerOptions()), NullLogger<ClientService>.Instance);

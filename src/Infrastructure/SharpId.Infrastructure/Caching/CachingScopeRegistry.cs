@@ -14,8 +14,11 @@ internal sealed class CachingScopeRegistry(IScopeRegistry inner, ICacheService c
     public Task<Page<ScopeDto>> ListAsync(PageRequest page, CancellationToken cancellationToken = default) =>
         inner.ListAsync(page, cancellationToken);
 
-    public Task<IReadOnlyList<string>> FindMissingAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
-        inner.FindMissingAsync(names, cancellationToken);
+    public Task<IReadOnlyList<ScopeDto>> FindManyAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
+        inner.FindManyAsync(names, cancellationToken);
+
+    public Task<bool> HasResourceAsync(string resource, CancellationToken cancellationToken = default) =>
+        inner.HasResourceAsync(resource, cancellationToken);
 
     public Task<bool> TryCreateAsync(ScopeDto scope, CancellationToken cancellationToken = default)
     {

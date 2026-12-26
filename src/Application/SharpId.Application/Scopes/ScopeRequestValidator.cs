@@ -1,6 +1,7 @@
 using FluentValidation;
 using SharpId.Application.Authorization;
 using SharpId.Application.Common;
+using SharpId.Application.Options;
 
 namespace SharpId.Application.Scopes;
 
@@ -9,8 +10,10 @@ internal sealed class ScopeRequestValidator : AbstractValidator<ScopeRequest>
     public const int MaxDisplayNameLength = 200;
     public const int MaxDescriptionLength = 1000;
 
-    public ScopeRequestValidator()
+    public ScopeRequestValidator(ServerOptions server)
     {
+        ArgumentNullException.ThrowIfNull(server);
+
         RuleFor(request => request.Name)
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithErrorCode(ScopeErrors.InvalidCode).WithMessage("Enter a scope name.")
@@ -30,8 +33,13 @@ internal sealed class ScopeRequestValidator : AbstractValidator<ScopeRequest>
         RuleForEach(request => request.Resources)
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithErrorCode(ScopeErrors.InvalidCode).WithMessage("A resource cannot be empty.")
-            .Matches(NameRules.ResourcePattern).WithErrorCode(ScopeErrors.InvalidCode)
-            .WithMessage("A resource is 1 to 100 lowercase letters, digits, dots, colons, hyphens or underscores, starting with a letter or digit.")
+            .Must(resource => ResourceRules.IsAllowed(resource, server.RequireHttps)).WithErrorCode(ScopeErrors.InvalidCode)
+            .WithMessage(ResourceMessage(server.RequireHttps))
             .NotEqual(AdminApi.Resource).WithErrorCode(ScopeErrors.Reserved.Code).WithMessage("The resource is reserved for the Admin API.");
     }
+
+    private static string ResourceMessage(bool requireHttps) =>
+        "A resource is 1 to 100 lowercase letters, digits, dots, colons, hyphens or underscores, starting with a letter or digit, "
+        + $"or an absolute https URL{(requireHttps ? string.Empty : ", or an http one on a loopback host,")} "
+        + $"of at most {ResourceRules.MaxUrlLength} characters without a fragment.";
 }

@@ -44,12 +44,13 @@ docker compose -f docker-compose.dev.yml logs -f sharpid
 | `python dev/oidc.py login` | Authorization Code with PKCE, scopes `openid profile email phone offline_access` |
 | `python dev/oidc.py login --scope "openid email"` | Logs in without a refresh token |
 | `python dev/oidc.py login --prompt consent` | Shows the consent page again |
+| `python dev/oidc.py login --scope "openid meetings.read" --resource https://mcp.example.com/mcp` | Asks for tokens for one API; `refresh` and `service` take `--resource` too |
 | `python dev/oidc.py userinfo` | Calls `userinfo` with the saved access token |
 | `python dev/oidc.py refresh` | Redeems the refresh token and saves the new one |
 | `python dev/oidc.py reuse` | Replays the previous refresh token, then tries the newest one |
 | `python dev/oidc.py logout` | Ends the session and catches the post logout redirect |
 | `python dev/oidc.py service` | Client Credentials |
-| `python dev/oidc.py service --scope email` | Client Credentials asking for a user scope |
+| `python dev/oidc.py service --scope email` | Client Credentials asking for a user-only scope |
 | `python dev/oidc.py service --secret wrong` | Client Credentials with a wrong secret |
 | `python dev/oidc.py service --scope orders.read` | Client Credentials for an API scope |
 | `python dev/oidc.py admin` | Gets an admin token and prints it |
@@ -96,6 +97,25 @@ docker compose -f docker-compose.dev.yml logs -f sharpid
 4. `admin POST /api/v1/clients/sharpid-service/secret` rotates the service secret, after which `service` returns `invalid_client`. Reset the stack to get the declared secret back.
 5. Without a token, `curl -i http://localhost:8080/api/v1/clients` answers 401 with problem details.
 6. Scalar lists the Admin API at `http://localhost:8080/scalar`; paste the token from `admin` as the bearer token to try requests.
+
+### Resource indicators
+
+1. Create a scope for an MCP server that only users can grant, and allow it for the web client:
+
+   ```bash
+   python dev/oidc.py admin POST /api/v1/scopes '{"name": "meetings.read", "displayName": "Read your meetings", "resources": ["https://mcp.example.com/mcp"], "userOnly": true}'
+   python dev/oidc.py admin PUT /api/v1/clients/sharpid-web '{"type": "Public", "displayName": "SharpId Test Web", "grantTypes": ["authorization_code", "refresh_token"], "scopes": ["openid", "profile", "email", "phone", "offline_access", "orders.read", "meetings.read"], "redirectUris": ["http://localhost:5555/callback"], "postLogoutRedirectUris": ["http://localhost:5555/signed-out"]}'
+   ```
+
+2. `login --scope "openid offline_access meetings.read" --resource https://mcp.example.com/mcp` asks for consent and returns an access token whose `aud` is `https://mcp.example.com/mcp`; the `id_token` does not mention it. Running it again asks for no consent, and the same `login` without `--resource` asks once more.
+3. After a `login` with `--resource`, `refresh` and `refresh --resource https://mcp.example.com/mcp` keep the `aud`. `refresh --resource https://mcp.example.com/mcp/` returns `invalid_target`, and `refresh` still works afterwards.
+4. In the browser, `login --scope "openid orders.read meetings.read" --resource https://mcp.example.com/mcp` shows `invalid_scope`, and `login --scope openid --resource https://mcp.example.com/mcp` shows `invalid_target`. These errors stay in the browser, so stop the script with Ctrl+C.
+5. `service --scope orders.read --resource https://mcp.example.com/mcp` returns `invalid_scope`, and `service --scope meetings.read` does too, since the scope is user-only.
+6. Allowing `meetings.read` for `sharpid-service` is refused with 400:
+
+   ```bash
+   python dev/oidc.py admin PUT /api/v1/clients/sharpid-service '{"type": "Confidential", "grantTypes": ["client_credentials"], "scopes": ["meetings.read"]}'
+   ```
 
 ### Users and roles
 
