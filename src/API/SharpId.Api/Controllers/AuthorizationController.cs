@@ -188,6 +188,7 @@ public sealed class AuthorizationController(
             ClientId = request.ClientId!,
             Scopes = [.. request.GetScopes()],
             Resource = request.GetResources().SingleOrDefault(),
+            RedirectUri = request.RedirectUri,
             Session = await SessionCookie.ReadAsync(HttpContext),
             Prompts = new RequestedPrompts(
                 None: request.HasPromptValue(PromptValues.None),
@@ -211,6 +212,7 @@ public sealed class AuthorizationController(
             ConsentRequired consent => View("Consent", new ConsentViewModel
             {
                 ClientName = consent.ClientDisplayName,
+                Origin = consent.Origin,
                 Scopes = consent.Scopes,
                 Parameters = FormParameters(),
             }),

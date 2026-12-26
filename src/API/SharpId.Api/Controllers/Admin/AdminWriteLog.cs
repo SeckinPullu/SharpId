@@ -29,7 +29,7 @@ internal sealed class AdminWriteLog(ILogger<AdminWriteLog> logger) : IActionFilt
 
         var target = context.Result is CreatedAtActionResult created
             ? created.RouteValues?[IdRouteValue]
-            : context.RouteData.Values[IdRouteValue];
+            : context.RouteData.Values[IdRouteValue] is string id ? ClientIdRoute.Decode(context.HttpContext, id) : null;
 
         logger.LogInformation(
             "Admin client {CallerId} ran {Operation} on {TargetId}",

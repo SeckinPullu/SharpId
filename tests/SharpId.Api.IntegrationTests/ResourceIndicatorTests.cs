@@ -56,10 +56,8 @@ public abstract class ResourceIndicatorTests(DatabaseFixture database)
         foreach (var (scope, resources, error) in RefusedRequests.Append(("openid email", Mcp, Errors.InvalidTarget)))
         {
             using var response = await browser.GetAsync(AuthorizeUrl(scope, NewPkce(), resources.Split(' ')), Cancellation);
-            var body = await response.Content.ReadAsStringAsync(Cancellation);
 
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.Contains($"error:{error}\n", body.Replace("\r", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            await AssertErrorPageAsync(response, error);
         }
     }
 
@@ -288,8 +286,7 @@ public abstract class ResourceIndicatorTests(DatabaseFixture database)
             Assert.Equal(resource, HiddenValue(changed, "resource"));
             using var response = await SubmitAsync(browser, changed, "/connect/authorize", "submit.accept");
 
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.Contains($"error:{error}", await response.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+            await AssertErrorPageAsync(response, error);
         }
 
         Assert.True(await AsksForConsentAsync(browser, Read, Mcp));
@@ -431,7 +428,7 @@ public abstract class ResourceIndicatorTests(DatabaseFixture database)
         Assert.Equal(["http://localhost:8000/mcp", "https://MCP.example.com/mcp/?team=a+b&x=1"], Strings(stored.GetProperty("resources")));
         Assert.True(stored.GetProperty("userOnly").GetBoolean());
         Assert.False((await GetJsonAsync(browser, admin, "/api/v1/scopes/" + Write)).GetProperty("userOnly").GetBoolean());
-        Assert.Contains(Errors.InvalidScope, await elsewhere.Content.ReadAsStringAsync(Cancellation), StringComparison.Ordinal);
+        await AssertErrorPageAsync(elsewhere, Errors.InvalidScope);
         Assert.Equal(["https://MCP.example.com/mcp/?team=a+b&x=1"], new JsonWebToken(AccessToken(tokens)).Audiences);
     }
 

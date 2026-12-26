@@ -211,6 +211,19 @@ internal static partial class OidcTestClient
     public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancellation)).RootElement.Clone();
 
+    /// <summary>Checks that the browser stays on SharpId with a page that names the error, and returns the page.</summary>
+    public static async Task<string> AssertErrorPageAsync(HttpResponseMessage response, string error, HttpStatusCode status = HttpStatusCode.BadRequest)
+    {
+        var page = await response.Content.ReadAsStringAsync(Cancellation);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains($"<p class=\"hint\">{error}: ", page, StringComparison.Ordinal);
+
+        return page;
+    }
+
     public static async Task<string> JwksAsync(HttpClient client) => await client.GetStringAsync("/.well-known/jwks", Cancellation);
 
     public static async Task<JsonWebToken> ValidateAsync(string token, string jwks, string? audience)

@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using SharpId.Application.Abstractions.Authorization;
+using SharpId.Application.Abstractions.ClientMetadata;
+using SharpId.Application.ClientMetadata;
 using SharpId.Application.Clients;
 using SharpId.Application.Options;
 using SharpId.Infrastructure.Caching;
@@ -16,17 +18,18 @@ public sealed class ClientCachingTests
 
     private readonly IClientDirectory _directory = Substitute.For<IClientDirectory>();
     private readonly IClientRegistry _registry = Substitute.For<IClientRegistry>();
+    private readonly DistributedCacheService _cache;
     private readonly CachingClientDirectory _cachedDirectory;
     private readonly CachingClientRegistry _cachedRegistry;
 
     public ClientCachingTests()
     {
-        var cache = new DistributedCacheService(
+        _cache = new DistributedCacheService(
             new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions())),
             Microsoft.Extensions.Options.Options.Create(new CacheOptions()),
             NullLogger<DistributedCacheService>.Instance);
-        _cachedDirectory = new CachingClientDirectory(_directory, cache);
-        _cachedRegistry = new CachingClientRegistry(_registry, cache);
+        _cachedDirectory = new CachingClientDirectory(_directory, _cache);
+        _cachedRegistry = new CachingClientRegistry(_registry, _cache);
         _directory.FindAsync("web", Arg.Any<CancellationToken>()).Returns(new ClientInfo("web", "Web", ConsentType.Explicit));
     }
 
@@ -51,6 +54,23 @@ public sealed class ClientCachingTests
         await _cachedDirectory.FindAsync("nobody", Cancellation);
 
         await _directory.Received(2).FindAsync("nobody", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Saving_a_metadata_client_drops_the_cached_client_and_reading_one_never_uses_the_cache()
+    {
+        var store = Substitute.For<IMetadataClientStore>();
+        var cachedStore = new CachingMetadataClientStore(store, _cache);
+        var client = new StoredMetadataClient(new ClientMetadataDocument("Web", [], IsNative: false), default, default);
+        await _cachedDirectory.FindAsync("web", Cancellation);
+
+        await cachedStore.SaveAsync("web", client, mayCreate: true, Cancellation);
+        await _cachedDirectory.FindAsync("web", Cancellation);
+        await cachedStore.FindAsync("web", Cancellation);
+        await cachedStore.FindAsync("web", Cancellation);
+
+        await _directory.Received(2).FindAsync("web", Arg.Any<CancellationToken>());
+        await store.Received(2).FindAsync("web", Arg.Any<CancellationToken>());
     }
 
     [Theory]

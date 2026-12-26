@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using SharpId.Application.Abstractions.Authorization;
 using SharpId.Application.Abstractions.Caching;
+using SharpId.Application.Abstractions.ClientMetadata;
 using SharpId.Application.Options;
 
 namespace SharpId.Infrastructure.Caching;
@@ -26,6 +27,7 @@ public static class CacheRegistration
     {
         Decorate<IClientDirectory>(services, (inner, cache) => new CachingClientDirectory(inner, cache));
         Decorate<IClientRegistry>(services, (inner, cache) => new CachingClientRegistry(inner, cache));
+        Decorate<IMetadataClientStore>(services, (inner, cache) => new CachingMetadataClientStore(inner, cache));
 
         return services;
     }

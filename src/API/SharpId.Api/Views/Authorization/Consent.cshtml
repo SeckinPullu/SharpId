@@ -3,6 +3,18 @@
     ViewData["Title"] = T["Consent.Title"];
 }
 <h1>@T["Consent.Heading", Model.ClientName, Branding.Name]</h1>
+@if (Model.Origin is { } origin)
+{
+    <p>@T["Consent.UnverifiedName", Model.ClientName]</p>
+    <ul class="origin">
+        <li>@T["Consent.ClientHost"] <strong>@origin.ClientHost</strong></li>
+        <li>@T["Consent.RedirectHost"] <strong>@origin.RedirectHost</strong></li>
+    </ul>
+    @if (origin.RedirectsOnlyToLoopback)
+    {
+        <p class="warning" role="alert">@T["Consent.LoopbackWarning"]</p>
+    }
+}
 <p>@T["Consent.AskingFor", Model.ClientName]</p>
 <ul class="scopes">
     @foreach (var scope in Model.Scopes)

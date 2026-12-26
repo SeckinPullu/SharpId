@@ -14,7 +14,14 @@ public sealed record SignInRequired : AuthorizationDecision;
 public sealed record AuthorizationRejected(string Error, string Description) : AuthorizationDecision;
 
 /// <summary>The user has to approve the scopes on the consent page.</summary>
-public sealed record ConsentRequired(string ClientDisplayName, IReadOnlyList<ConsentScope> Scopes) : AuthorizationDecision;
+public sealed record ConsentRequired(string ClientDisplayName, IReadOnlyList<ConsentScope> Scopes) : AuthorizationDecision
+{
+    /// <summary>Set for a metadata client, whose name nobody has checked.</summary>
+    public MetadataClientOrigin? Origin { get; init; }
+}
+
+/// <summary>What a user can trust about a metadata client: where its document is and where the sign-in goes.</summary>
+public sealed record MetadataClientOrigin(string ClientHost, string RedirectHost, bool RedirectsOnlyToLoopback);
 
 /// <summary>A scope on the consent page: an OpenID Connect scope, whose text the UI supplies, or a stored one with its own.</summary>
 public sealed record ConsentScope(string Name, string? DisplayName, string? Description, bool Standard);

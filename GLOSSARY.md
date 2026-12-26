@@ -13,8 +13,16 @@ A person who signs in through SharpId.
 _Avoid_: Account, member
 
 **Client**:
-An application registered with SharpId that requests tokens.
+An application known to SharpId that requests tokens.
 _Avoid_: App, relying party
+
+**Metadata client**:
+A client that nobody registered: its `client_id` is the URL of a document that describes it, which SharpId fetches from an allowed host and stores.
+_Avoid_: Dynamic client, CIMD client, URL client
+
+**Client metadata document**:
+The JSON document at a metadata client's `client_id`, holding its name and redirect URIs.
+_Avoid_: Client manifest, registration document
 
 **Admin client**:
 The built-in `sharpid-admin` client, which manages a deployment through the Admin API.

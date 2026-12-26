@@ -15,6 +15,7 @@ using SharpId.Application.Options;
 using SharpId.Infrastructure.BackgroundJobs;
 using SharpId.Infrastructure.Bootstrap;
 using SharpId.Infrastructure.Caching;
+using SharpId.Infrastructure.ClientMetadata;
 using SharpId.Infrastructure.Email;
 using SharpId.Infrastructure.Logging;
 using SharpId.Infrastructure.OpenIdConnect;
@@ -52,7 +53,8 @@ internal static class HostingExtensions
             .AddValidatedOptions<ApiDocsOptions>(builder.Configuration, ApiDocsOptions.SectionName)
             .AddValidatedOptions<EmailOptions>(builder.Configuration, EmailOptions.SectionName)
             .AddValidatedOptions<LockoutOptions>(builder.Configuration, LockoutOptions.SectionName)
-            .AddValidatedOptions<RateLimitingOptions>(builder.Configuration, RateLimitingOptions.SectionName);
+            .AddValidatedOptions<RateLimitingOptions>(builder.Configuration, RateLimitingOptions.SectionName)
+            .AddValidatedOptions<ClientMetadataOptions>(builder.Configuration, ClientMetadataOptions.SectionName);
 
         // Application services and views take plain options, since Application stays free of Microsoft.Extensions.Options.
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<RegistrationOptions>>().Value);
@@ -61,6 +63,7 @@ internal static class HostingExtensions
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<BootstrapOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<EmailOptions>>().Value);
         builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<LockoutOptions>>().Value);
+        builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<ClientMetadataOptions>>().Value);
 
         // Its constructor reads the files, so a bad file stops startup before any hosted service starts.
         builder.Services.AddSingleton<BrandingAssets>();
@@ -79,6 +82,8 @@ internal static class HostingExtensions
         // After the migrations and before the server keys load, which hosted services follow in registration order.
         builder.Services.AddBootstrap();
         builder.Services.AddOpenIdConnectServer(core => core.UseSharpIdStores(), Authentication.SessionCookie.LoginPath);
+        builder.Services.AddAuthorizationErrorPage();
+        builder.Services.AddClientMetadataFetching();
         builder.Services.AddClientCaching();
         builder.Services.AddScopeCaching();
         builder.Services.AddBackgroundJobs();

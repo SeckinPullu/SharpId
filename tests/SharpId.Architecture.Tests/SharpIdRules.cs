@@ -31,6 +31,8 @@ internal static class SharpIdRules
     private const string MailKit = "MailKit";
     private const string MimeKit = "MimeKit";
     private const string QrCoder = "QRCoder";
+    private const string ClientMetadataNamespace = "SharpId.Infrastructure.ClientMetadata";
+    private const string HttpClients = "System.Net.Http";
     private const string ApplicationNamespace = "SharpId.Application";
     private const string ApplicationAbstractions = "SharpId.Application.Abstractions";
 
@@ -98,6 +100,10 @@ internal static class SharpIdRules
     /// <summary>Everything else renders QR codes through IQrCodeRenderer, so the library stays swappable behind it.</summary>
     public static IReadOnlyList<string> QrCoderUsers(Assembly layer) =>
         ArchitectureRule.FindDependentsOutsideNamespaces(layer, [Infrastructure], QrCoder);
+
+    /// <summary>Outbound HTTP stays behind IClientMetadataFetcher, whose connections are checked against internal addresses.</summary>
+    public static IReadOnlyList<string> HttpClientUsers(Assembly layer) =>
+        ArchitectureRule.FindDependentsOutsideNamespaces(layer, [ClientMetadataNamespace], HttpClients);
 
     /// <summary>Outer layers implement only the abstractions Application declares for them, such as IEmailSender.</summary>
     public static IReadOnlyList<string> ImplementationsOfApplicationTypesOutsideAbstractions(Assembly layer) =>

@@ -578,6 +578,8 @@ public sealed class OptionsValidationTests
         Assert.Equal(TimeSpan.FromMinutes(1), options.Account.Window);
         Assert.Equal(120, options.Token.PermitLimit);
         Assert.Equal(TimeSpan.FromMinutes(1), options.Token.Window);
+        Assert.Equal(10, options.ClientMetadata.PermitLimit);
+        Assert.Equal(TimeSpan.FromMinutes(1), options.ClientMetadata.Window);
         Assert.Empty(Validate(options));
     }
 
@@ -588,6 +590,7 @@ public sealed class OptionsValidationTests
     {
         AssertInvalid(new RateLimitingOptions { Account = { PermitLimit = limit } }, nameof(RateLimitingOptions.Account));
         AssertInvalid(new RateLimitingOptions { Token = { PermitLimit = limit } }, nameof(RateLimitingOptions.Token));
+        AssertInvalid(new RateLimitingOptions { ClientMetadata = { PermitLimit = limit } }, nameof(RateLimitingOptions.ClientMetadata));
     }
 
     [Theory]
@@ -597,6 +600,7 @@ public sealed class OptionsValidationTests
     {
         AssertInvalid(new RateLimitingOptions { Account = { Window = Time(window) } }, nameof(RateLimitingOptions.Account));
         AssertInvalid(new RateLimitingOptions { Token = { Window = Time(window) } }, nameof(RateLimitingOptions.Token));
+        AssertInvalid(new RateLimitingOptions { ClientMetadata = { Window = Time(window) } }, nameof(RateLimitingOptions.ClientMetadata));
     }
 
     [Fact]
@@ -612,6 +616,56 @@ public sealed class OptionsValidationTests
         Assert.Contains(
             Validate(new RateLimitingOptions { Token = { PermitLimit = 0 } }),
             result => result.ErrorMessage!.StartsWith("Token: ", StringComparison.Ordinal));
+
+    [Fact]
+    public void Client_metadata_options_are_off_and_empty_by_default()
+    {
+        var options = new ClientMetadataOptions();
+
+        Assert.False(options.Enabled);
+        Assert.Empty(Validate(options));
+    }
+
+    [Fact]
+    public void Client_metadata_options_need_a_host_once_enabled() =>
+        AssertInvalid(new ClientMetadataOptions { Enabled = true }, nameof(ClientMetadataOptions.AllowedHosts));
+
+    [Theory]
+    [InlineData("client.example.com")]
+    [InlineData("client.example.com:443")]
+    [InlineData("client.example.com:8443")]
+    [InlineData("xn--bcher-kva.example")]
+    [InlineData("localhost:8443")]
+    [InlineData("192.0.2.1")]
+    [InlineData("[2001:db8::1]:8443")]
+    public void Client_metadata_options_accept_a_host_with_or_without_a_port(string host) =>
+        Assert.Empty(Validate(new ClientMetadataOptions { Enabled = true, AllowedHosts = { host } }));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" client.example.com")]
+    [InlineData("https://client.example.com")]
+    [InlineData("client.example.com/")]
+    [InlineData("client.example.com/oauth")]
+    [InlineData("Client.example.com")]
+    [InlineData("*.example.com")]
+    [InlineData("*")]
+    [InlineData("user@client.example.com")]
+    [InlineData("client.example.com:")]
+    [InlineData("client.example.com:0")]
+    [InlineData("client.example.com:99999")]
+    [InlineData("client.example.com?a")]
+    [InlineData("bücher.example")]
+    public void Client_metadata_options_reject_anything_but_a_host(string host) =>
+        AssertInvalid(new ClientMetadataOptions { AllowedHosts = { host } }, nameof(ClientMetadataOptions.AllowedHosts));
+
+    [Theory]
+    [InlineData("sharpid.admin")]
+    [InlineData("sharpid.anything")]
+    [InlineData("Orders Read")]
+    [InlineData("")]
+    public void Client_metadata_options_reject_reserved_and_malformed_scopes(string scope) =>
+        AssertInvalid(new ClientMetadataOptions { AllowedScopes = { "openid", scope } }, nameof(ClientMetadataOptions.AllowedScopes));
 
     private static TimeSpan Time(string value) => TimeSpan.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
 

@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using SharpId.Application.Abstractions.Authorization;
+using SharpId.Application.Abstractions.ClientMetadata;
 using SharpId.Application.Abstractions.Persistence;
+using SharpId.Application.ClientMetadata;
 using SharpId.Domain.Entities;
 
 namespace SharpId.Application.Authorization;
@@ -11,6 +13,7 @@ public sealed class AuthorizationService(
     IClientDirectory clients,
     IConsentStore consents,
     IScopeDirectory scopes,
+    IMetadataClientStore metadataClients,
     TimeProvider timeProvider,
     ILogger<AuthorizationService> logger)
 {
@@ -50,7 +53,7 @@ public sealed class AuthorizationService(
 
         return request.Prompts.None
             ? new AuthorizationRejected(AuthorizationErrors.ConsentRequired, "The user has to approve the requested scopes.")
-            : new ConsentRequired(client.DisplayName, await DescribeAsync(request.Scopes, cancellationToken));
+            : await AskForConsentAsync(client, request, cancellationToken);
     }
 
     /// <summary>Records the user's approval and approves the request it was given for.</summary>
@@ -90,6 +93,27 @@ public sealed class AuthorizationService(
         }
 
         return [new UserClaim(UserClaims.Subject, SubjectIdentifier.For(user.Id)), .. UserClaims.For(user, scopes)];
+    }
+
+    private async Task<ConsentRequired> AskForConsentAsync(
+        ClientInfo client, AuthorizationRequest request, CancellationToken cancellationToken)
+    {
+        var described = await DescribeAsync(request.Scopes, cancellationToken);
+
+        if (!ClientMetadataUrl.TryParse(client.ClientId, out var url))
+        {
+            return new ConsentRequired(client.DisplayName, described);
+        }
+
+        // Read from the store, since the user decides by these values and the cached client can be older.
+        var document = (await metadataClients.FindAsync(client.ClientId, cancellationToken))?.Document
+            ?? throw new InvalidOperationException($"The metadata client {client.ClientId} is not stored.");
+        var redirectUri = new Uri(request.RedirectUri ?? document.RedirectUris.Single(), UriKind.Absolute);
+
+        return new ConsentRequired(document.ClientName, described)
+        {
+            Origin = new MetadataClientOrigin(url.IdnHost, redirectUri.IdnHost, document.RedirectsOnlyToLoopback),
+        };
     }
 
     private async Task<IReadOnlyList<ConsentScope>> DescribeAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken)
